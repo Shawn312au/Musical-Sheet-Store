@@ -21,9 +21,11 @@
   <div class="keys" id="keys" role="group" aria-label="按调号筛选"></div>
 </header>
 <main>
+  <div class="note" id="fresh" hidden>有新版本。<br><button class="main" id="freshGo">点一下更新</button></div>
   <div class="note" id="install" hidden></div>
   <div class="note" id="due" hidden><span id="dueText"></span><br><button class="main" id="dueGo">现在备份</button></div>
   <p class="note" id="note" role="status" hidden></p>
+  <section id="sets" hidden aria-label="歌单"><div class="setHead"><h2>歌单</h2><button id="gAdd">新建歌单</button></div><div class="sets" id="setList"></div></section>
   <div class="bar"><p id="count">正在打开谱库…</p><span id="lamp" role="status" style="color:var(--soft);font-size:14px"></span>
     <button id="aiAll" hidden>自动填写</button>
     <select id="sort" aria-label="排序"><option value="new">最近添加</option><option value="title">按曲名（拼音）</option></select></div>
@@ -50,6 +52,17 @@
     </div></div>
 </section>
 
+<section class="sheet" id="group" hidden aria-label="编辑歌单">
+  <div class="head"><button id="gCancel">取消</button><h2 id="gHead">新建歌单</h2><button class="main" id="gSave">保存</button></div>
+  <div class="body two">
+    <div class="fields"><label>歌单名称<input id="gName" autocomplete="off" placeholder="如：主日敬拜 1月3日"></label>
+      <h3 id="gCount"></h3><p class="hint" id="gHint">按住左边的 ≡ 拖动，或用箭头，改变顺序。</p>
+      <ol class="rows" id="gItems"></ol>
+      <button id="gDel" hidden>删除这个歌单</button></div>
+    <div class="fields"><label>从曲库里选歌<input id="gQ" type="search" autocomplete="off" placeholder="搜曲名、作者、歌词、标签"></label>
+      <ul class="rows" id="gPick"></ul></div></div>
+</section>
+
 <section class="sheet" id="crop" hidden aria-label="调整页面">
   <div class="head"><button id="cCancel">取消</button><h2>拖动四角对准纸边</h2>
     <button id="cRot">旋转</button><button id="cFull">整张照片</button><button id="cWhite" aria-pressed="true">底色变白：开</button><button class="main" id="cOk">完成</button></div>
@@ -70,7 +83,7 @@
   <button class="main" id="bSave">备份全部琴谱</button>
   <label class="pick"><input type="file" id="bLoad" accept=".zip,application/zip">从备份文件恢复</label>
   <button id="bClose">关闭</button></div>
-  <small id="bInfo"></small>
+  <small id="bInfo"></small><small id="ver"></small>
   <small>琴谱只存在这台设备里。删掉主屏幕图标或设备损坏时会一起消失，所以请把备份文件存到 Google Drive 之类的地方。</small></dialog>
 <script src="app.js"></script>
 </body></html>
