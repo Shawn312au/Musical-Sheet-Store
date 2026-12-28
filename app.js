@@ -1,0 +1,479 @@
+'use strict';
+{
+const $=i=>document.getElementById(i);
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const pref={get(k,d){try{return localStorage.getItem('score-'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('score-'+k,v)}catch{}}};
+let toastT;
+const toast=m=>{$('toast').textContent=m;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,3200)};
+const ask=(text,yes)=>new Promise(r=>{$('askText').textContent=text;$('askYes').textContent=yes;const d=$('ask');
+  $('askYes').onclick=()=>{d.close();r(true)};$('askNo').onclick=()=>d.close();d.onclose=()=>r(false);d.showModal()});
+const isFull=e=>/quota/i.test(e?.name||'');
+const why=e=>isFull(e)?'存储空间满了，请先清理 iPad 空间或删掉一些旧谱':e?.code==='missing'?'找不到这页图片，请从备份恢复':'没有成功，请再试一次';
+const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true;
+const touch=navigator.maxTouchPoints>1;
+
+/* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
+let scores=[],store=null;
+const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+let dbP=null;
+const openDb=()=>dbP||=(async()=>{const r=indexedDB.open('my-scores',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('scores',{keyPath:'id'});r.result.createObjectStore('blobs')};
+  const d=await reqP(r);d.onclose=()=>dbP=null;d.onversionchange=()=>{d.close();dbP=null};return d})().catch(e=>{dbP=null;throw e});
+/* iPad 从后台回来时连接可能已断，断了就重开再试一次 */
+async function tx(names,mode,fn,again=true){
+  try{const t=(await openDb()).transaction(names,mode),done=new Promise((ok,no)=>{t.oncomplete=ok;t.onabort=()=>no(t.error||new DOMException('aborted','AbortError'));t.onerror=()=>{}});
+    done.catch(()=>{});const v=await fn(t);await done;return v}
+  catch(e){if(again&&/InvalidState|Unknown|Abort/.test(e?.name||'')){dbP=null;return tx(names,mode,fn,false)}throw e}}
+const urls=new Map();
+const makeStore=()=>({
+  newId:()=>crypto.randomUUID(),
+  bytes:async i=>{const r=await tx('blobs','readonly',t=>reqP(t.objectStore('blobs').get(i)));if(!r)throw{code:'missing'};return new Blob([r.b],{type:r.t})},
+  put:async(b,id=crypto.randomUUID())=>{const r={t:b.type||'image/jpeg',b:await b.arrayBuffer()};await tx('blobs','readwrite',t=>reqP(t.objectStore('blobs').put(r,id)));return id},
+  drop:async i=>{await tx('blobs','readwrite',t=>reqP(t.objectStore('blobs').delete(i)));if(urls.has(i)){URL.revokeObjectURL(await urls.get(i).catch(()=>''));urls.delete(i)}},
+  save:async(id,d,saved=Date.now())=>{const r={...d,id,saved};await tx('scores','readwrite',t=>reqP(t.objectStore('scores').put(r)));scores=[...scores.filter(s=>s.id!==id),r];draw()},
+  del:async id=>{await tx('scores','readwrite',t=>reqP(t.objectStore('scores').delete(id)));scores=scores.filter(s=>s.id!==id);draw()},
+  /* 封面网址留着重复用；内页用完由调用者释放 */
+  cover:i=>{if(!urls.has(i))urls.set(i,store.bytes(i).then(b=>URL.createObjectURL(b)));return urls.get(i)}});
+const tell=m=>{$('note').textContent=m;$('note').hidden=!m};
+async function boot(){
+  if(!standalone){$('install').hidden=false;$('install').textContent=touch?'请先加到主屏幕，再放谱子：点 Safari 的分享按钮 → View More → Add to Home Screen，打开 Open as Web App，然后从桌面图标进来。Safari 里和桌面图标里的谱子是分开存的，不会互通。':'在这里加的谱子只存在这个浏览器里，不会出现在 iPad 上。要搬过去，请用“备份”。'}
+  try{const all=await tx('scores','readonly',t=>reqP(t.objectStore('scores').getAll()));store=makeStore();scores=all;draw()}
+  catch(e){$('count').textContent='';tell('打不开谱库。请关掉重新打开；如果是无痕浏览，请换成普通窗口。');return}
+  navigator.storage?.persist?.().catch(()=>{});
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}
+
+/* ---------- 谱库 ---------- */
+const TON=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
+const SHOW=['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+const pc=k=>{const m=/^\s*([A-Ga-g])\s*([#♯b♭]?)/.exec(k||'');if(!m)return -1;
+  return({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1].toUpperCase()]+(/[#♯]/.test(m[2])?1:m[2]?-1:0)+12)%12};
+const normKey=k=>{const p=pc(k);return p<0?'':TON[p]+(/^\s*[A-Ga-g]\s*[#♯b♭]?\s*(m(?!aj)|小)/.test(k)?'m':'')};
+const nice=k=>{const p=pc(k);return p<0?'':SHOW[p]+(/m$/.test(k)?' 小调':' 大调')};
+$('fKey').append(el('option',{value:'',textContent:'未填'}),...TON.map((k,i)=>el('option',{value:k,textContent:SHOW[i]+' 大调'})),...TON.map((k,i)=>el('option',{value:k+'m',textContent:SHOW[i]+' 小调'})));
+let keyOn=-1;
+const whites=[0,2,4,5,7,9,11],blacks=[[1,1],[3,2],[6,4],[8,5],[10,6]];
+const keyBtns=[];
+const mk=(p,c)=>{const b=el('button',{className:c},SHOW[p],el('small'));b.onclick=()=>{keyOn=keyOn===p?-1:p;draw()};keyBtns[p]=b;$('keys').append(b);return b};
+whites.forEach(p=>mk(p,'w'));blacks.forEach(([p,x])=>mk(p,'b').style.left=x/7*100+'%');
+$('sort').value=pref.get('sort','new');
+$('sort').onchange=()=>{pref.set('sort',$('sort').value);draw()};
+$('q').oninput=()=>draw();
+const zh=new Intl.Collator('zh-CN-u-co-pinyin',{numeric:true});
+const coverImg=i=>{const m=el('img',{alt:''});store.cover(i).then(u=>m.src=u,()=>{});return m};
+function draw(){
+  due();
+  aiBtn();
+  keyBtns.forEach((b,p)=>{const n=scores.filter(s=>pc(s.key)===p).length;b.lastChild.textContent=n?n+' 首':'';b.setAttribute('aria-pressed',keyOn===p)});
+  const q=$('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list=scores.filter(s=>(keyOn<0||pc(s.key)===keyOn)&&q.every(w=>[s.title,s.composer,s.line,s.tags,nice(s.key)].join(' ').toLowerCase().includes(w)));
+  list.sort($('sort').value==='title'?(a,b)=>zh.compare(a.title||'',b.title||''):(a,b)=>(b.created||0)-(a.created||0));
+  $('count').textContent=!scores.length?'谱库是空的':list.length===scores.length?`共 ${scores.length} 首`:list.length?`找到 ${list.length} 首`:'没有符合的谱子，换个词或再点一下琴键取消筛选';
+  $('empty').hidden=scores.length>0;
+  $('grid').replaceChildren(...list.map(s=>{
+    const open=el('button',{className:'open'},
+      s.cover?coverImg(s.cover):el('span',{className:'none'}),
+      el('h3',{textContent:s.title||'未命名'}),
+      el('p',{textContent:[nice(s.key),`${s.pages?.length||0} 页`,s.composer].filter(Boolean).join('，')}));
+    open.onclick=()=>play(s);
+    const e=el('button',{textContent:'编辑'}),p=el('button',{textContent:'PDF'});
+    e.onclick=()=>openEdit(s);p.onclick=()=>pdf(s,p);p.setAttribute('aria-label','下载 PDF：'+s.title);
+    return el('article',{className:'card'},open,el('div',{className:'row'},e,p))}));
+}
+
+/* ---------- 图像处理 ---------- */
+const newCanvas=(w,h)=>el('canvas',{width:Math.max(1,Math.round(w)),height:Math.max(1,Math.round(h))});
+const blobOf=(c,q=.86)=>new Promise((r,j)=>c.toBlob(b=>b?r(b):j({code:'encode'}),'image/jpeg',q));
+async function loadCanvas(file,rot=0,max=2600){
+  const u=URL.createObjectURL(file),i=new Image();
+  try{i.src=u;await i.decode()}finally{setTimeout(()=>URL.revokeObjectURL(u),0)}
+  const k=Math.min(1,max/Math.max(i.naturalWidth,i.naturalHeight)),w=i.naturalWidth*k,h=i.naturalHeight*k;
+  const c=rot%2?newCanvas(h,w):newCanvas(w,h),x=c.getContext('2d');
+  x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/2);x.drawImage(i,-w/2,-h/2,w,h);return c}
+const FULL=()=>[[0,0],[1,0],[1,1],[0,1]];
+/* 找出画面里最大的一块亮区（纸），返回四角，坐标 0..1 */
+function findPaper(c){
+  const k=200/Math.max(c.width,c.height),s=newCanvas(c.width*k,c.height*k),w=s.width,h=s.height,x=s.getContext('2d');
+  x.imageSmoothingQuality='high';x.drawImage(c,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,g=new Uint8Array(w*h),hist=new Float64Array(256);
+  for(let i=0;i<g.length;i++){g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;hist[g[i]]++}
+  let sum=0;hist.forEach((n,i)=>sum+=n*i);
+  let sb=0,nb=0,best=0,th=128;
+  for(let t=0;t<256;t++){nb+=hist[t];sb+=t*hist[t];const nf=g.length-nb;if(!nb||!nf)continue;const v=nb*nf*(sb/nb-(sum-sb)/nf)**2;if(v>best){best=v;th=t}}
+  const seen=new Uint8Array(w*h);let top=[];
+  for(let i=0;i<g.length;i++){if(seen[i]||g[i]<=th)continue;const q=[i];seen[i]=1;
+    for(let n=0;n<q.length;n++){const p=q[n],px=p%w;for(const[o,ok]of[[p-1,px>0],[p+1,px<w-1],[p-w,p>=w],[p+w,p<w*(h-1)]])if(ok&&!seen[o]&&g[o]>th){seen[o]=1;q.push(o)}}
+    if(q.length>top.length)top=q}
+  if(!top.length)return FULL();
+  const pick=f=>{let b=-1e9,r=0;for(const p of top){const v=f(p%w,p/w|0);if(v>b){b=v;r=p}}return[r%w,r/w|0]};
+  const q=[pick((a,b)=>-a-b),pick((a,b)=>a-b),pick((a,b)=>a+b),pick((a,b)=>b-a)];
+  let A=0;q.forEach((p,i)=>{const n=q[(i+1)%4];A+=p[0]*n[1]-n[0]*p[1]});A=Math.abs(A/2);
+  if(A<w*h*.25||A>w*h*.93||top.length<A*.7)return FULL();
+  const cx=q.reduce((a,p)=>a+p[0],0)/4,cy=q.reduce((a,p)=>a+p[1],0)/4;
+  return q.map(([a,b])=>[(a+(a<cx?1:0))/w,(b+(b<cy?1:0))/h]);
+}
+function homography(q,W,H){
+  const s=[[0,0],[W,0],[W,H],[0,H]],m=[];
+  s.forEach(([x,y],i)=>{const[u,v]=q[i];m.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v])});
+  for(let i=0;i<8;i++){let p=i;for(let r=i;r<8;r++)if(Math.abs(m[r][i])>Math.abs(m[p][i]))p=r;[m[i],m[p]]=[m[p],m[i]];
+    for(let r=0;r<8;r++)if(r!==i){const f=m[r][i]/m[i][i];for(let c=i;c<9;c++)m[r][c]-=f*m[i][c]}}
+  return m.map((r,i)=>r[8]/r[i])}
+function flatten(c,quad,white){
+  const sw=c.width,sh=c.height,q=quad.map(([a,b])=>[a*(sw-1),b*(sh-1)]),L=(a,b)=>Math.hypot(q[a][0]-q[b][0],q[a][1]-q[b][1]);
+  let W=Math.max(L(0,1),L(3,2)),H=Math.max(L(0,3),L(1,2));const k=Math.min(1,2300/Math.max(W,H));
+  const o=newCanvas(W*k,H*k);W=o.width;H=o.height;const x=o.getContext('2d');
+  if(quad.every((p,i)=>p.every((v,j)=>v===FULL()[i][j])))x.drawImage(c,0,0,W,H);
+  else{const m=homography(q,W,H),S=c.getContext('2d').getImageData(0,0,sw,sh).data,I=x.createImageData(W,H),D=I.data;
+    for(let y=0,n=0;y<H;y++)for(let i=0;i<W;i++,n+=4){
+      const z=m[6]*i+m[7]*y+1,u=Math.min(sw-1.001,Math.max(0,(m[0]*i+m[1]*y+m[2])/z)),v=Math.min(sh-1.001,Math.max(0,(m[3]*i+m[4]*y+m[5])/z));
+      const a=u|0,b=v|0,fx=u-a,fy=v-b,p=(b*sw+a)*4,r=p+sw*4;
+      for(let j=0;j<3;j++)D[n+j]=(S[p+j]*(1-fx)+S[p+4+j]*fx)*(1-fy)+(S[r+j]*(1-fx)+S[r+4+j]*fx)*fy;D[n+3]=255}
+    x.putImageData(I,0,0)}
+  if(white)whiten(o);return o}
+/* 估计每一小块的纸色，再相除：阴影消失，彩色笔记保留 */
+function whiten(o){
+  const W=o.width,H=o.height,x=o.getContext('2d'),s=newCanvas(W/6,H/6),sx=s.getContext('2d');
+  sx.imageSmoothingQuality='high';sx.drawImage(o,0,0,s.width,s.height);
+  const d=sx.getImageData(0,0,s.width,s.height).data,B=14,gw=Math.ceil(s.width/B),gh=Math.ceil(s.height/B);let g=new Float32Array(gw*gh*3);
+  for(let y=0;y<gh;y++)for(let i=0;i<gw;i++)for(let j=0;j<3;j++){const a=[];
+    for(let v=y*B;v<Math.min(s.height,y*B+B);v++)for(let u=i*B;u<Math.min(s.width,i*B+B);u++)a.push(d[(v*s.width+u)*4+j]);
+    a.sort((p,q)=>p-q);g[(y*gw+i)*3+j]=a[a.length*.85|0]}
+  const near=(src,f)=>{const r=new Float32Array(src.length);for(let y=0;y<gh;y++)for(let i=0;i<gw;i++)for(let j=0;j<3;j++){const a=[];
+    for(let v=Math.max(0,y-1);v<=Math.min(gh-1,y+1);v++)for(let u=Math.max(0,i-1);u<=Math.min(gw-1,i+1);u++)a.push(src[(v*gw+u)*3+j]);r[(y*gw+i)*3+j]=f(a)}return r};
+  g=near(near(g,a=>Math.max(...a)),a=>a.reduce((p,q)=>p+q)/a.length);
+  const bc=newCanvas(gw,gh),bx=bc.getContext('2d'),bi=bx.createImageData(gw,gh);
+  for(let i=0;i<gw*gh;i++){for(let j=0;j<3;j++)bi.data[i*4+j]=Math.max(50,g[i*3+j]);bi.data[i*4+3]=255}bx.putImageData(bi,0,0);
+  const up=newCanvas(W,H),ux=up.getContext('2d');ux.imageSmoothingQuality='high';ux.drawImage(bc,0,0,W,H);
+  const P=ux.getImageData(0,0,W,H).data,I=x.getImageData(0,0,W,H),D=I.data;
+  for(let i=0;i<D.length;i+=4)for(let j=0;j<3;j++)D[i+j]=255*Math.min(1,Math.max(0,(D[i+j]/P[i+j]-.3)/.58));
+  x.putImageData(I,0,0)}
+
+/* ---------- 添加与编辑 ---------- */
+let dr=null; // {id,old,pages:[{id?,file?,rot,quad,white,out?,url}],busy}
+const lock=b=>{dr.busy=b;$('eSave').disabled=$('files').disabled=$('ai').disabled=$('eDel').disabled=$('eCancel').disabled=b;$('pages').inert=b};
+function openEdit(s){
+  dr={id:s?.id,old:s,removed:[],pages:(s?.pages||[]).map(p=>({id:p.id,w:p.w,h:p.h,url:''}))};const D=dr;
+  for(const p of D.pages)store.bytes(p.id).then(b=>{if(dr===D&&!p.out){p.url=URL.createObjectURL(b);p.own=true;drawPages()}},()=>{});
+  $('eHead').textContent=s?'编辑琴谱':'添加琴谱';$('eDel').hidden=!s;$('eMsg').textContent=s?'':'按页码顺序选，可以一次选多张。';
+  $('fTitle').value=s?.title||'';$('fComposer').value=s?.composer||'';$('fKey').value=normKey(s?.key);$('fLine').value=s?.line||'';$('fTags').value=s?.tags||'';
+  lock(false);drawPages();$('edit').hidden=false;$('edit').scrollTop=0;$('lib').inert=true}
+const closeEdit=()=>{$('edit').hidden=true;$('lib').inert=false;dr.pages.forEach(p=>(p.out||p.own)&&URL.revokeObjectURL(p.url));dr=null};
+$('add').onclick=$('add2').onclick=()=>store?openEdit():toast('谱库还在打开，请稍等');
+$('eCancel').onclick=async()=>{if(dr.pages.some(p=>p.out)&&!await ask('刚才的照片还没有保存，要放弃吗？','放弃'))return;closeEdit()};
+function drawPages(){
+  $('pages').replaceChildren(...dr.pages.map((p,i)=>{
+    const b=el('button',{},p.url?el('img',{src:p.url,alt:`第 ${i+1} 页`}):'处理中…');b.setAttribute('aria-label',`调整第 ${i+1} 页`);b.onclick=()=>p.url&&openCrop(p);
+    const m=(t,l,f,off)=>{const x=el('button',{textContent:t,disabled:!!off,onclick:f});x.setAttribute('aria-label',l);return x};
+    const mv=n=>()=>{const a=dr.pages;[a[i],a[i+n]]=[a[i+n],a[i]];drawPages()};
+    return el('figure',{},b,el('figcaption',{},m('←','往前移',mv(-1),!i),`第 ${i+1} 页`,m('→','往后移',mv(1),i===dr.pages.length-1),
+      m('✕','删除此页',()=>{if(p.id)dr.removed.push(p.id);dr.pages.splice(i,1);drawPages()})))}))}
+async function render(p,c){
+  c=c||await loadCanvas(p.file,p.rot);if(!p.quad)p.quad=findPaper(c);
+  const o=flatten(c,p.quad,p.white),b=await blobOf(o);
+  if(p.out)URL.revokeObjectURL(p.url);
+  if(p.id){dr?.removed.push(p.id);p.id=null}
+  Object.assign(p,{out:b,w:o.width,h:o.height,url:URL.createObjectURL(b)})}
+/* PDF 每页转成一张图片；pdf.js 用到时才载入 */
+const isPdf=f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+let pdfLib;
+const loadPdfLib=()=>pdfLib||=new Promise((r,j)=>{const base='vendor/pdfjs/';
+  document.head.append(el('script',{src:base+'pdf.min.js',onload(){window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';r(window.pdfjsLib)},onerror(){pdfLib=null;j({code:'lib'})}}))});
+async function pdfPages(file,onPage){
+  const lib=await loadPdfLib(),d=await lib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,cMapUrl:'vendor/pdfjs/cmaps/',cMapPacked:true}).promise,out=[];
+  try{for(let n=1;n<=d.numPages;n++){onPage?.(n,d.numPages);
+    const g=await d.getPage(n),v1=g.getViewport({scale:1}),v=g.getViewport({scale:2300/Math.max(v1.width,v1.height)}),c=newCanvas(v.width,v.height);
+    await g.render({canvasContext:c.getContext('2d'),viewport:v,background:'#fff'}).promise;
+    const b=await blobOf(c,.88);out.push({file:b,out:b,rot:0,white:false,quad:FULL(),w:c.width,h:c.height,url:URL.createObjectURL(b)});c.width=c.height=0;g.cleanup()}}
+  finally{d.destroy()}return out}
+const badFile=e=>e?.name==='PasswordException'?'有密码':e?.code==='lib'?'PDF 功能没有载入，请连上网络再试一次':'打不开';
+async function addFiles(fs){
+  if(!fs.length||dr.busy)return;const D=dr,bad=[];lock(true);
+  for(const[i,f]of fs.entries()){$('eMsg').textContent=`正在处理第 ${i+1} / ${fs.length} 个文件…`;
+    if(isPdf(f)){try{D.pages.push(...await pdfPages(f,(n,t)=>$('eMsg').textContent=`正在处理 ${f.name}：第 ${n} / ${t} 页…`))}catch(e){bad.push(f.name+'（'+badFile(e)+'）')}}
+    else{const p={file:f,rot:0,white:true};D.pages.push(p);drawPages();await new Promise(r=>setTimeout(r,30));
+      try{await render(p)}catch{bad.push(f.name+'（打不开）');D.pages.splice(D.pages.indexOf(p),1)}}
+    drawPages()}
+  if(!$('fTitle').value.trim()&&fs.length===1&&isPdf(fs[0])&&!bad.length)$('fTitle').value=groupName(fs[0]);
+  $('eMsg').textContent=(bad.length?'已跳过：'+bad.join('、')+'。':'')+'点一页可以调整裁切；用箭头换顺序。';lock(false);
+  if(!$('fTitle').value.trim()&&D.pages.length&&dr===D)$('ai').click()}
+$('files').onchange=()=>{const fs=[...$('files').files];$('files').value='';addFiles(fs)};
+
+/* 批量上传：一个 PDF 一首；图片按文件名归组，“歌名 1.jpg、歌名 2.jpg”是同一首 */
+const baseName=f=>f.name.replace(/\.[^.]+$/,'').trim();
+const groupName=f=>{const b=baseName(f);if(isPdf(f))return b;
+  return b.replace(/\s*(?:[-_ ]\s*(?:p|page)?\s*\d{1,2}|[(（]\d{1,2}[)）]|第\s*\d{1,2}\s*页)$/i,'').trim()||b};
+let bulking=false;
+async function bulk(files){
+  if(!store||bulking)return;
+  const ok=files.filter(f=>isPdf(f)||f.type.startsWith('image/')),odd=files.length-ok.length;
+  if(!ok.length)return toast('只能上传 PDF 和图片');
+  ok.sort((a,b)=>zh.compare(baseName(a),baseName(b)));
+  const m=new Map();for(const f of ok){const n=groupName(f),k=(isPdf(f)?'p:':'i:')+n;if(!m.has(k))m.set(k,{n,fs:[]});m.get(k).fs.push(f)}
+  const have=new Set(scores.map(s=>s.title)),all=[...m.values()],todo=all.filter(g=>!have.has(g.n)),dup=all.length-todo.length;
+  if(!todo.length)return toast('这些谱子都已经在谱库里了');
+  const names=todo.slice(0,8).map(g=>'《'+g.n+'》'+(g.fs.length>1?`（${g.fs.length} 张图）`:'')).join('、');
+  if(!await ask(`会存成 ${todo.length} 首：${names}${todo.length>8?' 等':''}。${dup?`另有 ${dup} 首曲名已经在谱库里，会跳过。`:''}${odd?`${odd} 个文件格式不支持，会跳过。`:''}`,'开始上传'))return;
+  bulking=true;$('bulk').disabled=true;const bad=[];let done=0,full='';
+  for(const[i,g]of todo.entries()){
+    const say=x=>tell(`正在上传第 ${i+1} / ${todo.length} 首《${g.n}》${x||''}，请不要关掉页面。`);say();
+    const D={pages:[],removed:[]};
+    try{for(const f of g.fs){if(isPdf(f))D.pages.push(...await pdfPages(f,(n,t)=>say(`，第 ${n} / ${t} 页`)));
+        else{const p={file:f,rot:0,white:true};await render(p);D.pages.push(p)}}
+      try{await saveScore(D,{title:g.n,composer:'',key:'',line:'',tags:''},()=>say());done++}
+      catch(e){for(const p of D.pages)if(p.id)store.drop(p.id).catch(()=>{});bad.push(`《${g.n}》`);if(isFull(e)){full=why(e);break}}
+    }catch(e){bad.push(`《${g.n}》（${badFile(e)}）`)}
+    D.pages.forEach(p=>URL.revokeObjectURL(p.url))}
+  bulking=false;$('bulk').disabled=false;
+  tell(`已上传 ${done} 首。`+(full?full+'。':'')+(bad.length?`没有成功：${bad.join('、')}。再选一次同样的文件，已上传的会自动跳过。`:'作者和调可以之后点“编辑”补上。'))}
+$('bulk').onchange=()=>{const fs=[...$('bulk').files];$('bulk').value='';bulk(fs)};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();const fs=[...e.dataTransfer.files];if(!fs.length||pl||cr||$('ask').open)return;dr?addFiles(fs):bulk(fs)});
+/* 先上传图片，再写资料；失败后可以接着再存 */
+async function saveScore(D,meta,say){
+  for(const[i,p]of D.pages.entries())if(!p.id){say?.(i+1,D.pages.length);p.id=await store.put(p.out)}
+  const f=D.pages[0];let cover=D.old?.cover;
+  if(!cover||D.old.coverOf!==f.id){const c=await loadCanvas(f.out||await store.bytes(f.id),0,1600),k=420/c.width,t=newCanvas(420,c.height*k),x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,t.width,t.height);
+    cover=await store.put(await blobOf(t,.8));if(D.old?.cover)D.removed.push(D.old.cover)}
+  D.id=D.id||store.newId();const old=scores.find(s=>s.id===D.id)||D.old;
+  await store.save(D.id,{...meta,...(old?.read?{read:true}:{}),cover,coverOf:f.id,created:D.old?.created||Date.now(),pages:D.pages.map(({id,w,h})=>({id,w,h}))});
+  for(const i of D.removed)store.drop(i).catch(()=>{})}
+/* ---------- 认曲名：文字识别在本机进行，图片不会传出去 ---------- */
+let ocrP=null,ocrT;
+const loadScript=src=>new Promise((r,j)=>document.head.append(el('script',{src,onload:r,onerror:()=>j({code:'lib'})})));
+const ocr=()=>ocrP||=(async()=>{if(!window.Tesseract)await loadScript('vendor/tesseract/tesseract.min.js');
+  const at=p=>new URL('vendor/tesseract/'+p,location.href).href;
+  const w=await window.Tesseract.createWorker('chi_sim',1,{workerPath:at('worker.min.js'),corePath:at('tesseract-core-simd-lstm.wasm.js'),langPath:at('').replace(/\/$/,''),workerBlobURL:false,cacheMethod:'none'});
+  await w.setParameters({tessedit_pageseg_mode:'11'});return w})().catch(e=>{ocrP=null;throw e});
+/* 用完一分钟后放掉，免得一直占内存 */
+const ocrIdle=()=>{clearTimeout(ocrT);ocrT=setTimeout(async()=>{const p=ocrP;ocrP=null;(await p?.catch(()=>null))?.terminate()},60000)};
+const tidy=t=>t.replace(/([\u3400-\u9fff，。、！？])\s+(?=[\u3400-\u9fff，。、！？])/g,'$1').replace(/^[^\p{L}\p{N}《（(]+|[^\p{L}\p{N}》）)！？!?]+$/gu,'').trim();
+/* 曲名 = 第一页最上面那一截里，字最大的一行 */
+async function readTitle(b){
+  clearTimeout(ocrT);const w=await ocr();
+  /* 缩到 1200 宽：再大反而容易认错 */
+  try{const c=await loadCanvas(b,0,2000),W=1200,t=newCanvas(W,c.height*W/c.width*.16);t.getContext('2d').drawImage(c,0,0,W,c.height*W/c.width);
+    const{data}=await w.recognize(t,{},{blocks:true,text:true});
+    const lines=(data.lines||[]).filter(l=>l.confidence>45).map(l=>{const s=tidy(l.text);
+      return{s,cn:/[\u3400-\u9fff]{2}/.test(s),h:(l.bbox.y1-l.bbox.y0)*(1-Math.abs((l.bbox.x0+l.bbox.x1)/2/W-.5))}}).filter(l=>(l.s.match(/\p{L}/gu)||[]).length>=2&&l.s.length<=40);
+    lines.sort((a,b)=>b.cn-a.cn||b.h-a.h);return lines[0]?.s||''}
+  finally{ocrIdle()}}
+const rough=t=>!t||/^(img|image|dsc|scan|photo|pxl|screenshot|untitled|未命名|截屏|照片|扫描)[\s_\-.()\d]*$/i.test(t)||/^[\d\s_\-.:()]+$/.test(t)||/^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(t);
+const needs=s=>!!s.pages?.length&&!s.read&&rough(s.title);
+let reading=false,stopRead=false;
+function aiBtn(){const n=scores.filter(needs).length,b=$('aiAll');b.hidden=!reading&&(!store||!n);b.textContent=reading?'停止识别':`识别 ${n} 首的曲名`}
+async function readAll(){
+  if(reading){stopRead=true;$('aiAll').disabled=true;return}
+  const ids=scores.filter(needs).map(s=>s.id);if(!ids.length)return;
+  reading=true;stopRead=false;aiBtn();let done=0,none=0,end='';
+  for(const[i,id]of ids.entries()){
+    if(stopRead){end='已停止。';break}
+    const s=scores.find(x=>x.id===id);if(!s||!needs(s))continue;
+    tell(`正在识别第 ${i+1} / ${ids.length} 首，请不要关掉页面。`);
+    try{const t=await readTitle(await store.bytes(s.pages[0].id)),cur=scores.find(x=>x.id===id);if(!cur)continue;
+      if(t&&rough(cur.title))done++;else none++;
+      await store.save(id,{...cur,title:t&&rough(cur.title)?t:cur.title,read:true})
+    }catch(e){end=e?.code==='lib'?'文字识别没有载入，请连上网络再试一次。':'识别中断了，可以再点一次接着做。';break}}
+  reading=false;$('aiAll').disabled=false;aiBtn();
+  tell(`认出 ${done} 首的曲名，请核对一下。`+(none?`有 ${none} 首认不出来，请点“编辑”自己填。`:'')+end)}
+$('aiAll').onclick=readAll;
+$('ai').onclick=async()=>{
+  if(!dr.pages.length)return toast('先放进照片');
+  const me=dr;lock(true);$('ai').textContent='正在识别…';
+  try{const p=dr.pages[0],t=await readTitle(p.out||await store.bytes(p.id));
+    if(dr===me){if(t){$('fTitle').value=t;toast('曲名认好了，请核对一下')}else toast('认不出曲名，请手动填写')}
+  }catch(e){toast(e?.code==='lib'?'文字识别没有载入，请连上网络再试一次':'没有认出来，请手动填写')}
+  $('ai').textContent='识别曲名';if(dr===me)lock(false)};
+
+$('eSave').onclick=async()=>{
+  if(!dr.pages.length)return toast('还没有照片');
+  if(!$('fTitle').value.trim()){$('fTitle').focus();return toast('请填曲名')}
+  lock(true);const D=dr;
+  try{
+    await saveScore(D,{title:$('fTitle').value.trim(),composer:$('fComposer').value.trim(),key:$('fKey').value,line:$('fLine').value.trim(),tags:$('fTags').value.trim()},(i,n)=>$('eMsg').textContent=`正在保存第 ${i} / ${n} 页…`);
+    closeEdit();toast('已保存');
+  }catch(e){lock(false);$('eMsg').textContent='还没有保存好。'+why(e)+'，照片还在这里，可以再按一次保存。'}};
+$('eDel').onclick=async()=>{const s=dr.old;if(!await ask(`删除《${s.title}》和它的 ${s.pages.length} 页？删除后找不回来。`,'删除'))return;
+  lock(true);try{await store.del(s.id);for(const i of[...s.pages.map(p=>p.id),s.cover])if(i)store.drop(i).catch(()=>{});closeEdit();toast('已删除')}catch(e){lock(false);toast(why(e))}};
+
+/* ---------- 裁切 ---------- */
+let cr=null;
+async function openCrop(p){
+  try{const file=p.file||await store.bytes(p.id);cr={p,file,rot:p.rot||0,quad:p.quad?.map(a=>[...a])||FULL(),white:p.file?p.white:false};
+    cr.c=await loadCanvas(file,cr.rot)}catch(e){cr=null;return toast(why(e))}
+  $('crop').hidden=false;white();fit()}
+const white=()=>{$('cWhite').textContent='底色变白：'+(cr.white?'开':'关');$('cWhite').setAttribute('aria-pressed',cr.white)};
+function fit(){
+  if(!cr)return;const r=$('stage').getBoundingClientRect(),k=Math.min(r.width/cr.c.width,r.height/cr.c.height),w=cr.c.width*k,h=cr.c.height*k,cv=$('cv'),sv=$('sv');
+  cv.width=w*devicePixelRatio;cv.height=h*devicePixelRatio;cv.getContext('2d').drawImage(cr.c,0,0,cv.width,cv.height);
+  for(const e of[cv,sv])Object.assign(e.style,{width:w+'px',height:h+'px',left:(r.width-w)/2+'px',top:(r.height-h)/2+'px'});
+  cr.w=w;cr.h=h;corners()}
+function corners(){const P=cr.quad.map(([a,b])=>[a*cr.w,b*cr.h]);$('sv').innerHTML=`<polygon points="${P.join(' ')}"/>`+P.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="17"/>`).join('')}
+let grab=-1;
+$('stage').onpointerdown=e=>{const r=$('sv').getBoundingClientRect();let b=70;grab=-1;cr.quad.forEach(([x,y],i)=>{const d=Math.hypot(x*cr.w-e.clientX+r.left,y*cr.h-e.clientY+r.top);if(d<b){b=d;grab=i}});if(grab>=0)$('stage').setPointerCapture(e.pointerId)};
+$('stage').onpointermove=e=>{if(grab<0||!cr)return;const r=$('sv').getBoundingClientRect(),c=v=>Math.min(1,Math.max(0,v));cr.quad[grab]=[c((e.clientX-r.left)/cr.w),c((e.clientY-r.top)/cr.h)];corners()};
+$('stage').onpointerup=$('stage').onpointercancel=()=>grab=-1;
+$('cRot').onclick=async()=>{cr.rot=(cr.rot+1)%4;const q=cr.quad.map(([x,y])=>[1-y,x]);cr.quad=[q[3],q[0],q[1],q[2]];$('cRot').disabled=true;cr.c=await loadCanvas(cr.file,cr.rot);$('cRot').disabled=false;fit()};
+$('cFull').onclick=()=>{cr.quad=FULL();corners()};
+$('cWhite').onclick=()=>{cr.white=!cr.white;white()};
+$('cCancel').onclick=()=>{cr=null;$('crop').hidden=true};
+$('cOk').onclick=async()=>{const{p,file,rot,quad,white:w,c}=cr;$('cOk').disabled=true;$('cOk').textContent='处理中…';await new Promise(r=>setTimeout(r,30));
+  try{Object.assign(p,{file,rot,quad,white:w});await render(p,c);drawPages();$('crop').hidden=true;cr=null}catch(e){toast(why(e))}
+  $('cOk').disabled=false;$('cOk').textContent='完成'};
+new ResizeObserver(fit).observe($('stage'));
+
+/* ---------- 演奏 ---------- */
+let pl=null,wake=null,hideT;
+const two=()=>pref.get('two','1')==='1';
+const per=()=>pl.imgs.length>1&&two()&&innerWidth>innerHeight?2:1;
+function play(s){
+  if(!s.pages?.length)return toast('这份谱子没有页面');
+  const n=s.pages.length,imgs=s.pages.map((p,i)=>el('img',{alt:`第 ${i+1} 页`,draggable:false}));
+  const me=pl={s,imgs,i:0};
+  s.pages.forEach((p,i)=>store.bytes(p.id).then(b=>{if(pl===me)imgs[i].src=URL.createObjectURL(b)},()=>pl===me&&toast(`第 ${i+1} 页打不开，请从备份恢复`)));$('sheets').replaceChildren(...imgs);$('pTitle').textContent=s.title;
+  $('jump').replaceChildren(...imgs.map((_,i)=>el('button',{textContent:i+1,ariaLabel:`跳到第 ${i+1} 页`,onclick:()=>{pl.i=i;show();tools(true)}})));
+  $('jump').hidden=n<2;$('play').hidden=false;$('lib').inert=true;show();tools(true);
+  if(!standalone&&pref.get('full','0')==='1')full(true);awake()}
+/* 只要 App 开着就不熄屏；有些浏览器要先点一下屏幕才允许，切走再回来要重新申请 */
+let waking=false;
+const lamp=touched=>{$('lamp').textContent=wake&&!wake.released?'屏幕常亮：已开':touched?'屏幕常亮：这里开不了':'点一下屏幕，开启常亮'};
+async function awake(touched){
+  if(document.hidden||waking||(wake&&!wake.released))return;waking=true;
+  try{wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>lamp())}catch{wake=null}
+  waking=false;lamp(touched===true)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)awake()});
+document.addEventListener('click',()=>awake(true),true);
+function show(){
+  const k=per(),n=pl.imgs.length;pl.i-=pl.i%k;
+  pl.imgs.forEach((m,j)=>{const d=j-pl.i,on=d>=0&&d<k,side=j%2,solo=k===2&&pl.i+1>=n;
+    m.classList.toggle('on',on);m.style.display=pl.ready||Math.abs(d)<=3?'':'none';
+    m.style.width=k===2&&!solo?'50%':'100%';m.style.left=k===2&&side?'50%':'0';m.style.objectPosition=k===2&&!solo?(side?'left':'right'):'center';
+    if(!on&&d>-3&&d<4)m.decode?.().catch(()=>{})});
+  $('num').textContent=(k===2&&pl.i+1<n?`${pl.i+1}–${pl.i+2}`:pl.i+1)+' / '+n;
+  [...$('jump').children].forEach((b,j)=>b.setAttribute('aria-pressed',j>=pl.i&&j<pl.i+k));
+  $('pTwo').setAttribute('aria-pressed',two())}
+function turn(d){const t=pl.i+d*per();tools(false);
+  if(t>=pl.imgs.length)return toast('已经是最后一页');if(t<0)return toast('已经是第一页');pl.i=t;show()}
+function tools(on){clearTimeout(hideT);$('tools').hidden=!on;if(on)hideT=setTimeout(()=>$('tools').hidden=true,5000)}
+const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
+async function full(on){const p=document.documentElement;try{await(on?(p.requestFullscreen||p.webkitRequestFullscreen).call(p):(document.exitFullscreen||document.webkitExitFullscreen).call(document));return true}catch{return false}}
+function stop(){pl?.imgs.forEach(m=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;$('lib').inert=false;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false)}
+$('pBack').onclick=$('home').onclick=stop;$('pFull').hidden=standalone;
+$('pTwo').onclick=()=>{pref.set('two',two()?'0':'1');show();tools(true)};
+$('pFull').onclick=async()=>{const on=!fsEl();if(await full(on))pref.set('full',on?'1':'0');else toast('这里不能全屏');tools(true)};
+$('pPdf').onclick=()=>pdf(pl.s,$('pPdf'));
+let down=null;
+$('play').addEventListener('pointerdown',e=>{if(e.target.closest('.tools,#home')||!e.isPrimary)return;down=[e.clientX,e.clientY]});
+$('play').addEventListener('pointercancel',()=>down=null);
+$('play').addEventListener('pointerup',e=>{if(!down||!pl||!e.isPrimary)return;const dx=e.clientX-down[0],dy=e.clientY-down[1];down=null;
+  if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy))return turn(dx<0?1:-1);
+  if(Math.hypot(dx,dy)>45)return;
+  if(e.clientY<innerHeight*.14)return tools($('tools').hidden);
+  turn(e.clientX<innerWidth*.3?-1:1)});
+addEventListener('keydown',e=>{if(!pl||$('ask').open)return;
+  const d={ArrowRight:1,ArrowDown:1,PageDown:1,' ':1,Enter:1,ArrowLeft:-1,ArrowUp:-1,PageUp:-1}[e.key];
+  if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button')&&!$('tools').hidden)return;
+  if(d){e.preventDefault();if(!e.repeat)turn(d)}else if(e.key==='Escape')stop()});
+addEventListener('resize',()=>pl&&show());
+
+/* ---------- PDF：每页一张 A4，直接嵌入 JPEG ---------- */
+function jpegInfo(b){for(let i=2;i<b.length;){if(b[i]!==255){i++;continue}const t=b[i+1];if(t===255){i++;continue}
+  if(t>=0xC0&&t<=0xCF&&![0xC4,0xC8,0xCC].includes(t))return{h:b[i+5]<<8|b[i+6],w:b[i+7]<<8|b[i+8],n:b[i+9]};i+=2+(b[i+2]<<8|b[i+3])}throw{code:'jpeg'}}
+function makePdf(list){
+  const enc=new TextEncoder(),out=[],off=[];let len=0;const w=x=>{const b=typeof x==='string'?enc.encode(x):x;out.push(b);len+=b.length};
+  const obj=(n,...x)=>{off[n]=len;w(n+' 0 obj\n');x.forEach(w);w('\nendobj\n')};
+  w('%PDF-1.4\n');w(new Uint8Array([37,226,227,207,211,10]));obj(1,'<</Type/Catalog/Pages 2 0 R>>');
+  obj(2,`<</Type/Pages/Count ${list.length}/Kids[${list.map((_,i)=>3+i*3+' 0 R').join(' ')}]>>`);
+  list.forEach((b,i)=>{const{w:iw,h:ih,n}=jpegInfo(b),a=3+i*3,[PW,PH]=iw>ih?[842,595]:[595,842],k=Math.min(PW/iw,PH/ih),x=iw*k,y=ih*k;
+    const s=`q ${x.toFixed(2)} 0 0 ${y.toFixed(2)} ${((PW-x)/2).toFixed(2)} ${((PH-y)/2).toFixed(2)} cm /I Do Q`;
+    obj(a,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PW} ${PH}]/Resources<</XObject<</I ${a+2} 0 R>>>>/Contents ${a+1} 0 R>>`);
+    obj(a+1,`<</Length ${s.length}>>stream\n${s}\nendstream`);
+    obj(a+2,`<</Type/XObject/Subtype/Image/Width ${iw}/Height ${ih}/ColorSpace/${n===1?'DeviceGray':'DeviceRGB'}/BitsPerComponent 8/Filter/DCTDecode/Length ${b.length}>>stream\n`,b,'\nendstream')});
+  const x=len,N=off.length;w(`xref\n0 ${N}\n0000000000 65535 f \n`);for(let i=1;i<N;i++)w(String(off[i]).padStart(10,'0')+' 00000 n \n');
+  w(`trailer\n<</Size ${N}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);return new Blob(out,{type:'application/pdf'})}
+async function pdf(s,btn){
+  const t=btn.textContent;btn.disabled=true;btn.textContent='生成中…';
+  try{const bs=await Promise.all(s.pages.map(async p=>new Uint8Array(await(await store.bytes(p.id)).arrayBuffer())));
+    const data=makePdf(bs),filename=(s.title||'琴谱').replace(/[\\/:*?"<>|]/g,' ')+'.pdf';
+    await deliver(data,filename)}
+  catch(e){toast(why(e))}
+  btn.disabled=false;btn.textContent=t}
+
+/* ---------- zip：图片本来就压缩过，只打包、不再压缩 ---------- */
+const crcT=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^n>>>1:n>>>1;return n});
+const crc32=b=>{let c=-1;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^c>>>8;return(c^-1)>>>0};
+/* files：[[路径, () => Blob | 字符串]]，一次只读一个，谱子多也不会占满内存 */
+async function makeZip(files,say){
+  const enc=new TextEncoder(),out=[],dir=[];let at=0;
+  const head=(sig,n,f)=>{const v=new DataView(new ArrayBuffer(n));v.setUint32(0,sig,true);f.forEach(([o,s,x])=>s===2?v.setUint16(o,x,true):v.setUint32(o,x,true));return v.buffer};
+  for(const[i,[path,get]]of files.entries()){
+    say?.(i+1,files.length);
+    const name=enc.encode(path),raw=await get(),b=new Uint8Array(await new Blob([raw]).arrayBuffer()),crc=crc32(b),L=b.length;
+    out.push(head(0x04034b50,30,[[4,2,20],[6,2,0x800],[12,2,33],[14,4,crc],[18,4,L],[22,4,L],[26,2,name.length]]),name,new Blob([b]));
+    dir.push(head(0x02014b50,46,[[4,2,20],[6,2,20],[8,2,0x800],[14,2,33],[16,4,crc],[20,4,L],[24,4,L],[28,2,name.length],[42,4,at]]),name);
+    at+=30+name.length+L}
+  const size=dir.reduce((a,x)=>a+x.byteLength,0);
+  return new Blob([...out,...dir,head(0x06054b50,22,[[8,2,files.length],[10,2,files.length],[12,4,size],[16,4,at]])],{type:'application/zip'})}
+/* 备份内容：琴谱.json 是完整资料，曲目表.csv 给人看，图片按曲名分文件夹 */
+const safe=t=>(t||'未命名').replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').replace(/^\.+/,'').trim().slice(0,80)||'未命名';
+function backupFiles(list,bytes){
+  const files={},out=[],used=new Set();
+  for(const s of list){let n=safe(s.title),k=n,i=2;while(used.has(k.toLowerCase()))k=`${n} (${i++})`;used.add(k.toLowerCase());
+    s.pages.forEach((p,j)=>{files[p.id]=`谱子/${k}/第${j+1}页.jpg`;out.push([files[p.id],()=>bytes(p.id)])});
+    if(s.cover){files[s.cover]=`封面/${s.cover}.jpg`;out.push([files[s.cover],()=>bytes(s.cover)])}}
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const csv='\ufeff'+[['曲名','作曲 / 作词','调','第一句歌词','标签','页数'],...list.map(s=>[s.title,s.composer,s.key,s.line,s.tags,s.pages.length])].map(r=>r.map(q).join(',')).join('\r\n');
+  return[['琴谱.json',()=>JSON.stringify({app:'my-scores',version:1,exported:new Date().toISOString(),scores:list,files},null,1)],['曲目表.csv',()=>csv],...out]}
+const day=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
+/* iPad 上用系统的分享面板存文件；电脑上直接下载。返回 false 表示用户取消了 */
+async function deliver(blob,name){
+  const f=new File([blob],name,{type:blob.type});
+  if(touch&&navigator.canShare?.({files:[f]})){
+    try{await navigator.share({files:[f]});return true}
+    catch(e){if(e?.name==='AbortError')return false;
+      if(e?.name==='NotAllowedError'){if(!await ask(`${name} 准备好了。`,'存储'))return false;
+        try{await navigator.share({files:[f]});return true}catch(x){if(x?.name==='AbortError')return false}}}}
+  const u=URL.createObjectURL(blob),a=el('a',{href:u,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);return true}
+
+/* ---------- 备份与恢复 ---------- */
+const pending=()=>{const t=+pref.get('backup','0');return scores.filter(s=>(s.saved||0)>t).length};
+function due(){const n=pending();$('due').hidden=!n;$('dueText').textContent=`有 ${n} 首琴谱还没有备份。`;
+  const t=+pref.get('backup','0');$('bInfo').textContent=t?`上次备份：${new Date(t).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'})}`:'还没有备份过。'}
+let packing=false;
+async function backup(){
+  if(packing)return;if(!scores.length)return toast('谱库是空的');
+  if($('more').open)$('more').close();packing=true;$('dueGo').disabled=true;const at=Date.now();
+  try{const z=await makeZip(backupFiles(scores,store.bytes),(i,n)=>{if(i%5===1||i===n)tell(`正在打包 ${i} / ${n}…`)});
+    tell('');const ok=await ask(`备份准备好了，共 ${scores.length} 首，${(z.size/1e6).toFixed(1)} MB。请存到“文件”里的 Google Drive。`,'存储')&&await deliver(z,`我的琴谱备份-${day()}.zip`);
+    if(ok){pref.set('backup',at);due();toast('备份完成')}else tell('这次没有存备份。')}
+  catch(e){tell('备份没有成功：'+why(e)+'。')}
+  packing=false;$('dueGo').disabled=false}
+async function openZip(file){
+  const tail=new Uint8Array(await file.slice(Math.max(0,file.size-65557)).arrayBuffer());let e=tail.length-22;
+  while(e>=0&&!(tail[e]===0x50&&tail[e+1]===0x4b&&tail[e+2]===5&&tail[e+3]===6))e--;if(e<0)throw{code:'bad'};
+  const ev=new DataView(tail.buffer,e),n=ev.getUint16(10,true),off=ev.getUint32(16,true),d=new Uint8Array(await file.slice(off,off+ev.getUint32(12,true)).arrayBuffer()),v=new DataView(d.buffer),m=new Map();
+  for(let i=0,p=0;i<n;i++){const nl=v.getUint16(p+28,true);m.set(new TextDecoder().decode(d.subarray(p+46,p+46+nl)),{how:v.getUint16(p+10,true),crc:v.getUint32(p+16,true),len:v.getUint32(p+20,true),at:v.getUint32(p+42,true)});p+=46+nl+v.getUint16(p+30,true)+v.getUint16(p+32,true)}
+  return async path=>{const x=m.get(path);if(!x)throw{code:'missing'};
+    const h=new DataView(await file.slice(x.at,x.at+30).arrayBuffer()),s=x.at+30+h.getUint16(26,true)+h.getUint16(28,true);let b=file.slice(s,s+x.len);
+    if(x.how===8)b=await new Response(b.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+    const u=new Uint8Array(await b.arrayBuffer());if(crc32(u)!==x.crc)throw{code:'bad'};return u}}
+/* 只加入谱库里没有的，已有的不会被覆盖 */
+async function restore(file){
+  if(packing||!store)return;$('more').close();packing=true;let done=0,skip=0;const bad=[];
+  try{const get=await openZip(file),d=JSON.parse(new TextDecoder().decode(await get('琴谱.json')));if(d.app!=='my-scores'||!Array.isArray(d.scores))throw{code:'bad'};
+    const str=x=>typeof x==='string'?x:'';
+    for(const[i,s]of d.scores.entries()){
+      tell(`正在恢复第 ${i+1} / ${d.scores.length} 首《${str(s.title)}》，请不要关掉页面。`);
+      if(scores.some(x=>x.id===s.id)){skip++;continue}
+      try{const load=async id=>store.put(new Blob([await get(d.files[id])],{type:'image/jpeg'}),id);
+        for(const p of s.pages)await load(p.id);let cover=null;if(s.cover)try{cover=await load(s.cover)}catch(e){if(isFull(e))throw e}
+        await store.save(str(s.id)||store.newId(),{title:str(s.title),composer:str(s.composer),key:str(s.key),line:str(s.line),tags:str(s.tags),cover,coverOf:cover?s.coverOf:null,created:+s.created||Date.now(),...(s.read?{read:true}:{}),pages:s.pages.map(({id,w,h})=>({id,w,h}))},0);done++}
+      catch(e){bad.push(`《${str(s.title)}》`);if(isFull(e)){tell(why(e));break}}}
+    tell(`已恢复 ${done} 首。`+(skip?`${skip} 首本来就在谱库里，没有改动。`:'')+(bad.length?`没有成功：${bad.join('、')}。`:''))}
+  catch(e){tell('这个文件不是琴谱备份，或者已经损坏。')}
+  packing=false}
+$('menu').onclick=()=>{due();$('more').showModal()};$('bClose').onclick=()=>$('more').close();
+$('bSave').onclick=$('dueGo').onclick=backup;
+$('bLoad').onchange=()=>{const f=$('bLoad').files[0];$('bLoad').value='';if(f)restore(f)};
+
+awake();
+boot();
+}

@@ -1,1 +1,17 @@
-# Musical-Sheet-Store
+# 我的琴谱
+
+放在 iPad 上的琴谱库：拍照或上传 PDF，按调号筛选，演奏时点一下翻页。
+
+打开：<https://shawn312au.github.io/Musical-Sheet-Store/>
+
+- **装到 iPad**：用 Safari 打开上面的网址 → 分享 → View More → Add to Home Screen，打开 Open as Web App。请先装好，再从桌面图标进去放谱子。
+- **谱子存在哪里**：只存在自己的设备里（IndexedDB），不会上传，这个仓库里也没有谱子。
+- **备份**：点右上角“备份”，把 zip 文件存到 Google Drive。换设备时用“从备份文件恢复”。zip 里是普通的 JPG 图片和一份曲目表，不用这个 App 也能打开。
+- **没有网络也能用**：第一次打开后，整个 App 会存在设备里。
+
+## 开发
+
+纯静态网页，没有构建步骤：`python3 -m http.server`，然后打开 <http://localhost:8000>。
+改了文件后，把 `sw.js` 里的 `VERSION` 加一，设备才会更新。
+
+第三方：[pdf.js](https://github.com/mozilla/pdf.js) 3.11.174、[tesseract.js](https://github.com/naptha/tesseract.js) 5.1.1（均为 Apache-2.0），授权文件在 `vendor/` 里。
