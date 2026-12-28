@@ -112,3 +112,12 @@ dialog p{margin:0 0 20px}dialog div{display:flex;gap:10px;justify-content:flex-e
 #gPick li>button{width:100%;justify-content:flex-start;text-align:left;white-space:normal;padding:4px 10px}
 #gPick em{font-style:normal;color:var(--act);font-size:15px;white-space:nowrap}
 #jump button{max-width:220px;overflow:hidden;text-overflow:ellipsis;display:block}
+#sheets{position:absolute;inset:0}
+#sheets canvas{position:absolute;pointer-events:none}
+#inkbar{position:absolute;inset:0 0 auto;background:#17100f;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 10px;z-index:3;touch-action:manipulation}
+#inkbar button{background:#2b201f;border-color:#4a3937;color:#fff;padding:0 11px;min-width:44px}
+#inkbar .main{background:#ff8d9b;color:#1b0f10}
+#inkbar [aria-pressed=true]{outline:3px solid #ff8d9b;outline-offset:-1px}
+#iTools{display:flex;gap:6px}
+#iTools i{display:block;width:22px;height:22px;border-radius:99px;border:1px solid #fff8}
+#play.ink #home{display:none}

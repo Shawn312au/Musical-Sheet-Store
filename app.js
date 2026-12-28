@@ -13,12 +13,12 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.1';
+const APP='1.2';
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
-const openDb=()=>dbP||=(async()=>{const r=indexedDB.open('my-scores',2);
-  r.onupgradeneeded=e=>{const d=r.result;if(e.oldVersion<1){d.createObjectStore('scores',{keyPath:'id'});d.createObjectStore('blobs')}if(e.oldVersion<2)d.createObjectStore('groups',{keyPath:'id'})};
+const openDb=()=>dbP||=(async()=>{const r=indexedDB.open('my-scores',3);
+  r.onupgradeneeded=e=>{const d=r.result;if(e.oldVersion<1){d.createObjectStore('scores',{keyPath:'id'});d.createObjectStore('blobs')}if(e.oldVersion<2)d.createObjectStore('groups',{keyPath:'id'});if(e.oldVersion<3)d.createObjectStore('notes',{keyPath:'id'})};
   const d=await reqP(r);d.onclose=()=>dbP=null;d.onversionchange=()=>{d.close();dbP=null};return d})().catch(e=>{dbP=null;throw e});
 /* iPad 从后台回来时连接可能已断，断了就重开再试一次 */
 async function tx(names,mode,fn,again=true){
@@ -30,9 +30,14 @@ const makeStore=()=>({
   newId:()=>crypto.randomUUID(),
   bytes:async i=>{const r=await tx('blobs','readonly',t=>reqP(t.objectStore('blobs').get(i)));if(!r)throw{code:'missing'};return new Blob([r.b],{type:r.t})},
   put:async(b,id=crypto.randomUUID())=>{const r={t:b.type||'image/jpeg',b:await b.arrayBuffer()};await tx('blobs','readwrite',t=>reqP(t.objectStore('blobs').put(r,id)));return id},
-  drop:async i=>{await tx('blobs','readwrite',t=>reqP(t.objectStore('blobs').delete(i)));if(urls.has(i)){URL.revokeObjectURL(await urls.get(i).catch(()=>''));urls.delete(i)}},
+  drop:async i=>{await tx(['blobs','notes'],'readwrite',t=>{t.objectStore('notes').delete(i);return reqP(t.objectStore('blobs').delete(i))});if(urls.has(i)){URL.revokeObjectURL(await urls.get(i).catch(()=>''));urls.delete(i)}},
   save:async(id,d,saved=Date.now())=>{const r={...d,id,saved};await tx('scores','readwrite',t=>reqP(t.objectStore('scores').put(r)));scores=[...scores.filter(s=>s.id!==id),r];draw()},
   del:async id=>{await tx('scores','readwrite',t=>reqP(t.objectStore('scores').delete(id)));scores=scores.filter(s=>s.id!==id);draw()},
+  /* 笔记按页存，和原图分开；写了笔记的曲目要重新备份，所以更新它的时间 */
+  note:async i=>(await tx('notes','readonly',t=>reqP(t.objectStore('notes').get(i))))?.strokes||null,
+  notes:()=>tx('notes','readonly',t=>reqP(t.objectStore('notes').getAll())),
+  saveNote:async(i,strokes,sid,saved=Date.now())=>{const s=saved&&scores.find(x=>x.id===sid);if(s)s.saved=saved;
+    await tx(['notes','scores'],'readwrite',t=>{if(s)t.objectStore('scores').put(s);return reqP(t.objectStore('notes').put({id:i,strokes}))})},
   saveGroup:async(g,saved=Date.now())=>{const r={...g,saved};await tx('groups','readwrite',t=>reqP(t.objectStore('groups').put(r)));groups=[...groups.filter(x=>x.id!==r.id),r];draw()},
   delGroup:async id=>{await tx('groups','readwrite',t=>reqP(t.objectStore('groups').delete(id)));groups=groups.filter(x=>x.id!==id);draw()},
   /* 封面网址留着重复用；内页用完由调用者释放 */
@@ -355,6 +360,7 @@ $('gDel').onclick=async()=>{const g=gr.old;if(!await ask(`删除歌单“${g.nam
 /* ---------- 裁切 ---------- */
 let cr=null;
 async function openCrop(p){
+  if(p.id&&(await store.note(p.id).catch(()=>null))?.length&&!await ask('这一页有笔记。重新裁切后，这一页的笔记会被清掉。','继续裁切'))return;
   try{const file=p.file||await store.bytes(p.id);cr={p,file,rot:p.rot||0,quad:p.quad?.map(a=>[...a])||FULL(),white:p.file?p.white:false};
     cr.c=await loadCanvas(file,cr.rot)}catch(e){cr=null;return toast(why(e))}
   $('crop').hidden=false;white();fit()}
@@ -390,8 +396,8 @@ function spreads(){
 function play(list,name){
   list=list.filter(s=>s.pages?.length);if(!list.length)return toast('没有可以弹的页面');
   const pages=list.flatMap((s,n)=>s.pages.map((p,j)=>({s,n,j,id:p.id,img:el('img',{alt:`${s.title} 第 ${j+1} 页`,draggable:false})})));
-  const me=pl={list,name,pages,i:0};$('sheets').replaceChildren(...pages.map(p=>p.img));
-  pages.forEach(p=>store.bytes(p.id).then(b=>{if(pl===me)p.img.src=URL.createObjectURL(b)},()=>pl===me&&toast(`《${p.s.title}》第 ${p.j+1} 页打不开，请从备份恢复`)));
+  const me=pl={list,name,pages,i:0};$('sheets').replaceChildren(...pages.map(p=>p.img),...inkCv);inkLoad(me);
+  pages.forEach(p=>store.bytes(p.id).then(b=>{if(pl===me){p.img.onload=()=>pl===me&&paint();p.img.src=URL.createObjectURL(b)}},()=>pl===me&&toast(`《${p.s.title}》第 ${p.j+1} 页打不开，请从备份恢复`)));
   const go=(i,t,l)=>el('button',{textContent:t,ariaLabel:l,onclick:()=>{pl.i=i;show();tools(true)}});
   $('jump').replaceChildren(...(name?list.map((s,n)=>go(pages.findIndex(p=>p.n===n),`${n+1} ${s.title}`,`跳到第 ${n+1} 首 ${s.title}`)):pages.map((_,i)=>go(i,i+1,`跳到第 ${i+1} 页`))));
   $('jump').hidden=$('jump').children.length<2;$('play').hidden=false;$('lib').inert=true;show();tools(true);
@@ -415,21 +421,26 @@ function show(){
   $('pTitle').textContent=a.n===z.n?a.s.title:`${a.s.title} ｜ ${z.s.title}`;
   $('num').textContent=pl.name?`第 ${span(a.n,z.n)} / ${pl.list.length} 首`+(a.n===z.n&&a.s.pages.length>1?`，${span(a.j,z.j)} / ${a.s.pages.length} 页`:''):`${span(c[0],c[c.length-1])} / ${P.length}`;
   [...$('jump').children].forEach((b,j)=>{const on=pl.name?j>=a.n&&j<=z.n:c.includes(j);b.setAttribute('aria-pressed',on);if(on)b.scrollIntoView({block:'nearest',inline:'nearest'})});
-  $('pTwo').setAttribute('aria-pressed',two())}
+  $('pTwo').setAttribute('aria-pressed',two());paint()}
 function turn(d){tools(false);const S=spreads(),t=S.findIndex(x=>x.includes(pl.i))+d;
   if(t>=S.length)return toast(pl.name?'歌单弹完了':'已经是最后一页');if(t<0)return toast('已经是第一页');pl.i=S[t][0];show()}
 function tools(on){clearTimeout(hideT);$('tools').hidden=!on;if(on)hideT=setTimeout(()=>$('tools').hidden=true,5000)}
 const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
 async function full(on){const p=document.documentElement;try{await(on?(p.requestFullscreen||p.webkitRequestFullscreen).call(p):(document.exitFullscreen||document.webkitExitFullscreen).call(document));return true}catch{return false}}
-function stop(){pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;$('lib').inert=false;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false)}
+function stop(){inkMode(false);cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;$('lib').inert=false;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false)}
 $('pBack').onclick=$('home').onclick=stop;$('pFull').hidden=standalone;
 $('pTwo').onclick=()=>{pref.set('two',two()?'0':'1');show();tools(true)};
 $('pFull').onclick=async()=>{const on=!fsEl();if(await full(on))pref.set('full',on?'1':'0');else toast('这里不能全屏');tools(true)};
 $('pPdf').onclick=()=>pdf(pl.pages[pl.i].s,$('pPdf'));
 let down=null;
-$('play').addEventListener('pointerdown',e=>{if(e.target.closest('.tools,#home')||!e.isPrimary)return;down=[e.clientX,e.clientY]});
-$('play').addEventListener('pointercancel',()=>down=null);
-$('play').addEventListener('pointerup',e=>{if(!down||!pl||!e.isPrimary)return;const dx=e.clientX-down[0],dy=e.clientY-down[1];down=null;
+$('play').addEventListener('pointerdown',e=>{if(e.target.closest('.tools,#home,#inkbar')||!pl)return;
+  const pen=e.pointerType==='pen';if(cur){if(!pen||e.pointerId===cur.id)return;inkUp(e,true)}
+  if((ink?pen||e.pointerType==='mouse'||finger:pen)&&inkDown(e)){e.preventDefault();down=null;if(!ink)down=[e.clientX,e.clientY];return}
+  if(ink||!e.isPrimary)return;down=[e.clientX,e.clientY]});
+$('play').addEventListener('pointermove',inkMove);
+$('play').addEventListener('pointercancel',e=>{down=null;if(cur?.id===e.pointerId)inkUp(e,true)});
+$('play').addEventListener('pointerup',e=>{if(cur){if(cur.id!==e.pointerId)return;if(inkUp(e)){down=null;return}}
+  if(!down||!pl||!e.isPrimary)return;const dx=e.clientX-down[0],dy=e.clientY-down[1];down=null;
   if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy))return turn(dx<0?1:-1);
   if(Math.hypot(dx,dy)>45)return;
   if(e.clientY<innerHeight*.14)return tools($('tools').hidden);
@@ -437,8 +448,78 @@ $('play').addEventListener('pointerup',e=>{if(!down||!pl||!e.isPrimary)return;co
 addEventListener('keydown',e=>{if(!pl||$('ask').open)return;
   const d={ArrowRight:1,ArrowDown:1,PageDown:1,' ':1,Enter:1,ArrowLeft:-1,ArrowUp:-1,PageUp:-1}[e.key];
   if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button')&&!$('tools').hidden)return;
-  if(d){e.preventDefault();if(!e.repeat)turn(d)}else if(e.key==='Escape')stop()});
-addEventListener('resize',()=>pl&&show());
+  if(d){e.preventDefault();if(!e.repeat)turn(d)}else if(e.key==='Escape')ink?inkMode(false):stop()});
+addEventListener('resize',()=>{if(!pl)return;if(ink)$('sheets').style.top=$('inkbar').offsetHeight+'px';show()});
+
+/* ---------- 笔记 ----------
+   一笔是 {t:笔或荧光笔, c:颜色, w:粗细, p:[x,y,力度,…]}，长度都以页面宽度为 1，所以横竖屏、双页都对得上 */
+const inkCv=[0,1,2].map(()=>el('canvas'));  // 左页、右页、正在写的这一笔
+const TOOLS=[['red','红笔','#d3122e'],['blue','蓝笔','#1450d2'],['black','黑笔','#111'],['mark','荧光笔','#ffd60a'],['rub','橡皮','']];
+const notes=new Map();let ink=false,cur=null,undo=[],redo=[],spots=[],raf=0,saving=Promise.resolve();
+let tool=pref.get('tool','red'),bold=pref.get('bold','0')==='1',finger=pref.get('finger','0')==='1';
+const toolBtns=TOOLS.map(([k,name,c])=>{const b=el('button',{onclick:()=>{tool=k;pref.set('tool',k);inkBar()}});b.setAttribute('aria-label',name);
+  if(c){const i=el('i');i.style.background=c;if(k==='mark')i.style.borderRadius='4px';b.append(i)}else b.textContent=name;$('iTools').append(b);return b});
+const strokesOf=id=>notes.get(id)||[];
+async function inkLoad(me){undo=[];redo=[];
+  for(const id of new Set(me.pages.map(p=>p.id)))if(!notes.has(id))try{const s=await store.note(id);if(!notes.has(id))notes.set(id,s||[])}catch{if(pl===me)toast('笔记没有载入，请重新打开这首')}
+  if(pl===me)paint()}
+function drawStroke(x,s,W){
+  const p=s.p,n=p.length/3,X=i=>p[i*3]*W,Y=i=>p[i*3+1]*W,wide=i=>s.w*W*(s.t==='mark'?1:.55+.9*p[i*3+2]);
+  x.lineCap=x.lineJoin='round';x.strokeStyle=x.fillStyle=s.c;x.globalAlpha=s.t==='mark'?.38:1;
+  if(n===1){x.beginPath();x.arc(X(0),Y(0),wide(0)/2,0,7);x.fill()}
+  else if(s.t==='mark'){x.lineWidth=wide(0);x.beginPath();x.moveTo(X(0),Y(0));for(let i=1;i<n-1;i++)x.quadraticCurveTo(X(i),Y(i),(X(i)+X(i+1))/2,(Y(i)+Y(i+1))/2);x.lineTo(X(n-1),Y(n-1));x.stroke()}
+  else{let a=X(0),b=Y(0);for(let i=1;i<n;i++){const c=i<n-1?(X(i)+X(i+1))/2:X(i),d=i<n-1?(Y(i)+Y(i+1))/2:Y(i);x.lineWidth=wide(i);x.beginPath();x.moveTo(a,b);x.quadraticCurveTo(X(i),Y(i),c,d);x.stroke();a=c;b=d}}
+  x.globalAlpha=1}
+/* 图片在画面上真正的位置，去掉上下或左右的黑边 */
+function place(m){const w=m.offsetWidth,h=m.offsetHeight,k=Math.min(w/m.naturalWidth,h/m.naturalHeight),W=m.naturalWidth*k,H=m.naturalHeight*k,o=m.style.objectPosition;
+  return{x:m.offsetLeft+(w-W)*(/^left|^0/.test(o)?0:/^right|^100/.test(o)?1:.5),y:m.offsetTop+(h-H)/2,W,H}}
+function fitCv(c,r){const d=devicePixelRatio||1,w=Math.round(r.W*d),h=Math.round(r.H*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}else c.getContext('2d').clearRect(0,0,w,h);
+  Object.assign(c.style,{left:r.x+'px',top:r.y+'px',width:r.W+'px',height:r.H+'px',display:'block'})}
+function paint(){
+  if(!pl)return;const c=spreads().find(x=>x.includes(pl.i));spots=[];inkCv.forEach(x=>x.style.display='none');
+  c.forEach((j,k)=>{const p=pl.pages[j];if(!p.img.naturalWidth)return;const r=place(p.img);spots.push({...r,p});fitCv(inkCv[k],r);const x=inkCv[k].getContext('2d');for(const s of strokesOf(p.id))drawStroke(x,s,inkCv[k].width)});
+  if(cur?.s)live();inkBar()}
+function live(){raf=0;const c=inkCv[2];if(!cur?.s){c.style.display='none';return}const spot=spots.find(s=>s.p===cur.spot.p);if(!spot)return;fitCv(c,spot);drawStroke(c.getContext('2d'),cur.s,c.width)}
+function inkBar(){
+  toolBtns.forEach((b,i)=>b.setAttribute('aria-pressed',TOOLS[i][0]===tool));$('iBold').textContent=bold?'粗':'细';
+  $('iUndo').disabled=!undo.length;$('iRedo').disabled=!redo.length;$('iFinger').hidden=!touch;$('iFinger').setAttribute('aria-pressed',finger);
+  $('iClear').disabled=!spots.some(s=>strokesOf(s.p.id).length)}
+function inkMode(on){
+  if(ink===on)return;ink=on;$('inkbar').hidden=!on;$('play').classList.toggle('ink',on);if(on)tools(false);
+  $('sheets').style.top=on?$('inkbar').offsetHeight+'px':'0';if(pl)show()}
+/* 改一页的笔记：旧的整份留着，撤销时放回去 */
+function setNote(p,after,log=true){
+  const before=strokesOf(p.id);if(log){undo.push([{p,before,after}]);if(undo.length>100)undo.shift();redo=[]}
+  notes.set(p.id,after);saving=saving.then(()=>store.saveNote(p.id,after,p.s.id)).catch(e=>toast('笔记没有存好：'+why(e)))}
+const swap=(from,to,k)=>{const a=from.pop();if(!a)return;to.push(a);for(const x of a)setNote(x.p,x[k],false);pl.i=pl.pages.indexOf(a[0].p)<0?pl.i:pl.pages.indexOf(a[0].p);show()};
+const at=(e,s)=>{const b=$('sheets').getBoundingClientRect();return[(e.clientX-b.left-s.x)/s.W,(e.clientY-b.top-s.y)/s.W]};
+const r4=v=>Math.round(v*1e4)/1e4;
+function rub(e){const[x,y]=at(e,cur.spot),near=s=>{const p=s.p,R=.012+s.w/2;for(let i=0;i<p.length;i+=3){const a=p[i],b=p[i+1],j=i+3<p.length?i+3:i,c=p[j]-a,d=p[j+1]-b,L=c*c+d*d,t=L?Math.max(0,Math.min(1,((x-a)*c+(y-b)*d)/L)):0;if(Math.hypot(x-a-t*c,y-b-t*d)<R)return true}return false};
+  const id=cur.spot.p.id,now=strokesOf(id),left=now.filter(s=>!near(s));if(left.length!==now.length){notes.set(id,left);paint()}}
+function inkDown(e){
+  const b=$('sheets').getBoundingClientRect(),X=e.clientX-b.left,Y=e.clientY-b.top,spot=spots.find(s=>X>=s.x&&X<=s.x+s.W&&Y>=s.y&&Y<=s.y+s.H);if(!spot||!notes.has(spot.p.id))return false;
+  cur={id:e.pointerId,spot,from:[e.clientX,e.clientY],far:0,before:strokesOf(spot.p.id)};try{$('play').setPointerCapture(e.pointerId)}catch{}
+  if(tool==='rub'){if(ink)rub(e);return true}
+  const T=TOOLS.find(t=>t[0]===tool)||TOOLS[0],m=T[0]==='mark';cur.s={t:m?'mark':'pen',c:T[2],w:m?(bold?.035:.02):(bold?.006:.003),p:[]};inkAdd(e);return true}
+function inkAdd(e){const[x,y]=at(e,cur.spot),p=cur.s.p,n=p.length;if(n&&Math.hypot(x-p[n-3],y-p[n-2])<.0008)return;p.push(r4(x),r4(y),r4(e.pointerType==='pen'?e.pressure:.5));raf||=requestAnimationFrame(live)}
+function inkMove(e){if(e.pointerId!==cur?.id)return;cur.far=Math.max(cur.far,Math.hypot(e.clientX-cur.from[0],e.clientY-cur.from[1]));
+  const all=e.getCoalescedEvents?.();for(const x of all?.length?all:[e])cur.s?inkAdd(x):(ink||cur.far>8)&&rub(x)}
+/* 返回 true 表示这一下算写字；没进笔记时，笔轻点一下仍然是翻页 */
+function inkUp(e,cancel){
+  const c=cur;cur=null;live();if(!pl)return true;const p=c.spot.p;
+  if(!ink&&c.far<=8&&!cancel)return false;
+  if(cancel){notes.set(p.id,c.before);paint();return true}
+  if(c.s)setNote(p,[...strokesOf(p.id),c.s]);else{const a=strokesOf(p.id);if(a!==c.before){notes.set(p.id,c.before);setNote(p,a)}}
+  if(!ink)inkMode(true);else paint();return true}
+$('pInk').onclick=()=>inkMode(true);$('iDone').onclick=()=>inkMode(false);
+$('iBold').onclick=()=>{bold=!bold;pref.set('bold',bold?'1':'0');inkBar()};
+$('iFinger').onclick=()=>{finger=!finger;pref.set('finger',finger?'1':'0');inkBar()};
+$('iUndo').onclick=()=>swap(undo,redo,'before');$('iRedo').onclick=()=>swap(redo,undo,'after');
+$('iPrev').onclick=()=>turn(-1);$('iNext').onclick=()=>turn(1);
+$('iClear').onclick=async()=>{const l=[...new Map(spots.filter(s=>strokesOf(s.p.id).length).map(s=>[s.p.id,s.p])).values()];if(!l.length||!await ask(l.length>1?'清空这两页的笔记？可以用 ↶ 撤销。':'清空这一页的笔记？可以用 ↶ 撤销。','清空')||!pl)return;
+  const a=l.map(p=>({p,before:strokesOf(p.id),after:[]}));l.forEach(p=>setNote(p,[],false));undo.push(a);redo=[];paint()};
+/* 导出 PDF 时把笔记印上去 */
+async function inked(id){const b=await store.bytes(id),s=await store.note(id);if(!s?.length)return b;const c=await loadCanvas(b),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);for(const k of s)drawStroke(x,k,c.width);return blobOf(c,.92)}
 
 /* ---------- PDF：每页一张 A4，直接嵌入 JPEG ---------- */
 function jpegInfo(b){for(let i=2;i<b.length;){if(b[i]!==255){i++;continue}const t=b[i+1];if(t===255){i++;continue}
@@ -457,7 +538,7 @@ function makePdf(list){
   w(`trailer\n<</Size ${N}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);return new Blob(out,{type:'application/pdf'})}
 async function pdf(s,btn){
   const t=btn.textContent;btn.disabled=true;btn.textContent='生成中…';
-  try{const bs=await Promise.all(s.pages.map(async p=>new Uint8Array(await(await store.bytes(p.id)).arrayBuffer())));
+  try{const bs=await Promise.all(s.pages.map(async p=>new Uint8Array(await(await inked(p.id)).arrayBuffer())));
     const data=makePdf(bs),filename=(s.title||'琴谱').replace(/[\\/:*?"<>|]/g,' ')+'.pdf';
     await deliver(data,filename)}
   catch(e){toast(why(e))}
@@ -480,14 +561,14 @@ async function makeZip(files,say){
   return new Blob([...out,...dir,head(0x06054b50,22,[[8,2,files.length],[10,2,files.length],[12,4,size],[16,4,at]])],{type:'application/zip'})}
 /* 备份内容：琴谱.json 是完整资料，曲目表.csv 给人看，图片按曲名分文件夹 */
 const safe=t=>(t||'未命名').replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').replace(/^\.+/,'').trim().slice(0,80)||'未命名';
-function backupFiles(list,sets,bytes){
+function backupFiles(list,sets,notes,bytes){
   const files={},out=[],used=new Set();
   for(const s of list){let n=safe(s.title),k=n,i=2;while(used.has(k.toLowerCase()))k=`${n} (${i++})`;used.add(k.toLowerCase());
     s.pages.forEach((p,j)=>{files[p.id]=`谱子/${k}/第${j+1}页.jpg`;out.push([files[p.id],()=>bytes(p.id)])});
     if(s.cover){files[s.cover]=`封面/${s.cover}.jpg`;out.push([files[s.cover],()=>bytes(s.cover)])}}
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const csv='\ufeff'+[['曲名','作曲 / 作词','调','第一句歌词','标签','页数'],...list.map(s=>[s.title,s.composer,s.key,s.line,s.tags,s.pages.length])].map(r=>r.map(q).join(',')).join('\r\n');
-  return[['琴谱.json',()=>JSON.stringify({app:'my-scores',version:1,exported:new Date().toISOString(),scores:list,groups:sets,files},null,1)],['曲目表.csv',()=>csv],...out]}
+  return[['琴谱.json',()=>JSON.stringify({app:'my-scores',version:1,exported:new Date().toISOString(),scores:list,groups:sets,notes,files},null,1)],['曲目表.csv',()=>csv],...out]}
 const day=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
 /* iPad 上用系统的分享面板存文件；电脑上直接下载。返回 false 表示用户取消了 */
 async function deliver(blob,name){
@@ -507,7 +588,8 @@ let packing=false;
 async function backup(){
   if(packing)return;if(!scores.length)return toast('谱库是空的');
   if($('more').open)$('more').close();packing=true;$('dueGo').disabled=true;const at=Date.now();
-  try{const z=await makeZip(backupFiles(scores,groups,store.bytes),(i,n)=>{if(i%5===1||i===n)tell(`正在打包 ${i} / ${n}…`)});
+  try{await saving;const mine=new Set(scores.flatMap(s=>s.pages.map(p=>p.id))),nt=Object.fromEntries((await store.notes()).filter(n=>n.strokes.length&&mine.has(n.id)).map(n=>[n.id,n.strokes]));
+    const z=await makeZip(backupFiles(scores,groups,nt,store.bytes),(i,n)=>{if(i%5===1||i===n)tell(`正在打包 ${i} / ${n}…`)});
     tell('');const ok=await ask(`备份准备好了，共 ${scores.length} 首，${(z.size/1e6).toFixed(1)} MB。请存到“文件”里的 Google Drive。`,'存储')&&await deliver(z,`我的琴谱备份-${day()}.zip`);
     if(ok){pref.set('backup',at);due();toast('备份完成')}else tell('这次没有存备份。')}
   catch(e){tell('备份没有成功：'+why(e)+'。')}
@@ -533,9 +615,12 @@ async function restore(file){
         for(const p of s.pages)await load(p.id);let cover=null;if(s.cover)try{cover=await load(s.cover)}catch(e){if(isFull(e))throw e}
         await store.save(str(s.id)||store.newId(),{title:str(s.title),composer:str(s.composer),key:str(s.key),line:str(s.line),tags:str(s.tags),cover,coverOf:cover?s.coverOf:null,created:+s.created||Date.now(),...(s.read?{read:true}:{}),pages:s.pages.map(({id,w,h})=>({id,w,h}))},0);done++}
       catch(e){bad.push(`《${str(s.title)}》`);if(isFull(e)){tell(why(e));break}}}
+    /* 笔记只补到没有笔记记录的页，不盖掉现在的 */
+    let nn=0;const mine=new Set(scores.flatMap(s=>s.pages.map(p=>p.id))),fine=s=>s&&typeof s.c==='string'&&s.w>0&&Array.isArray(s.p)&&s.p.length>2&&s.p.length%3===0&&s.p.every(Number.isFinite);
+    for(const[id,l]of Object.entries(d.notes||{}))if(mine.has(id)&&Array.isArray(l))try{if(await store.note(id)===null){const ok=l.filter(fine).map(({t,c,w,p})=>({t:t==='mark'?'mark':'pen',c,w,p}));await store.saveNote(id,ok,null,0);notes.set(id,ok);nn++}}catch(e){bad.push('一页笔记')}
     let sets=0;for(const g of Array.isArray(d.groups)?d.groups:[])if(str(g?.id)&&Array.isArray(g.items)&&!groups.some(x=>x.id===g.id)){
       try{await store.saveGroup({id:g.id,name:str(g.name)||'未命名',items:g.items.filter(i=>typeof i==='string'),created:+g.created||Date.now()},0);sets++}catch(e){bad.push(`歌单“${str(g.name)}”`)}}
-    tell(`已恢复 ${done} 首${sets?`、${sets} 个歌单`:''}。`+(skip?`${skip} 首本来就在谱库里，没有改动。`:'')+(bad.length?`没有成功：${bad.join('、')}。`:''))}
+    tell(`已恢复 ${done} 首${sets?`、${sets} 个歌单`:''}${nn?`、${nn} 页笔记`:''}。`+(skip?`${skip} 首本来就在谱库里，没有改动。`:'')+(bad.length?`没有成功：${bad.join('、')}。`:''))}
   catch(e){tell('这个文件不是琴谱备份，或者已经损坏。')}
   packing=false}
 $('menu').onclick=()=>{due();$('more').showModal()};$('bClose').onclick=()=>$('more').close();
