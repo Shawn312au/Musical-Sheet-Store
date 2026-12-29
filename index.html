@@ -81,20 +81,30 @@
   <div id="sheets"></div>
   <button id="home" aria-label="返回琴谱首页">‹</button>
   <div class="tools" id="tools"><button id="pBack">返回</button><h2 id="pTitle"></h2>
-    <button id="pInk">写笔记</button><button id="pTwo">横屏双页</button><button id="pFull">全屏</button><button id="pPdf">下载 PDF</button><div id="jump"></div></div>
+    <button id="pMusic" class="main" hidden>点音符</button><button id="pInk">写笔记</button><button id="pTwo">横屏双页</button><button id="pFull">全屏</button><button id="pPdf">下载 PDF</button><div id="jump"></div></div>
   <div id="inkbar" role="toolbar" aria-label="笔记工具" hidden>
     <button class="main" id="iDone">完成</button>
     <span id="iTools"></span>
     <button id="iBold" aria-label="粗细">细</button>
     <button id="iUndo" aria-label="撤销">↶</button><button id="iRedo" aria-label="重做">↷</button>
     <button id="iClear">清空本页</button><button id="iFinger" aria-pressed="false">手指也能写</button>
-    <button id="iPrev" aria-label="上一页">‹</button><button id="iNext" aria-label="下一页">›</button></div>
+    <button id="iMusic" hidden>点音符</button><button id="iPrev" aria-label="上一页">‹</button><button id="iNext" aria-label="下一页">›</button></div>
   <div id="num"></div>
+</section>
+<section id="music" hidden aria-label="点音符">
+  <div class="mRow"><button id="mBack">返回</button><h2 id="mTitle"></h2><button id="mUndo" aria-label="撤销">↶</button><button id="mRedo" aria-label="重做">↷</button><button id="mDraft">手写草稿</button><button id="mWide">放大</button><button class="main" id="mOk">完成</button></div>
+  <div class="mRow"><select id="mStyle" aria-label="谱式"><option value="treble">高音谱</option><option value="bass">低音谱</option><option value="piano">钢琴大谱表</option></select><select id="mKey" aria-label="调号"></select><select id="mTime" aria-label="拍号"><option>4/4</option><option>3/4</option><option>2/4</option><option>2/2</option><option>6/8</option><option>9/8</option><option>12/8</option><option value="">无拍号</option></select><span id="mMore"></span><select id="nKey" aria-label="转到哪个调" hidden></select></div>
+  <div class="mRow" id="mDur"></div>
+  <p id="mHint"></p>
+  <div id="mBox"><div id="mPaper"><canvas id="mCv" width="1626" height="2300"></canvas><canvas id="mGhost" width="1626" height="2300"></canvas></div></div>
+  <div class="mRow" id="mSel"><button id="mUp">↑ 高</button><button id="mDown">↓ 低</button><button id="mLeft">← 左</button><button id="mRight">→ 右</button><button id="mSharp">改升降</button><button id="mTie">连音线</button><button id="mDel">删除</button></div>
 </section>
 <div id="toast" role="status" hidden></div>
 <dialog id="ask"><p id="askText"></p><div><button id="askNo">取消</button><button id="askYes" class="main"></button></div></dialog>
 
 <dialog id="where"><h2>放在哪两首中间？</h2><div class="list" id="wList"></div><div><button id="wClose">取消</button></div></dialog>
+
+<dialog id="word"><form id="wordForm"><p>和弦名或文字，如 G7、Am、渐慢</p><input id="wordIn" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="60" aria-label="和弦名或文字"><div><button type="button" id="wordNo">取消</button><button class="main">好</button></div></form></dialog>
 
 <dialog id="more"><h2>备份与恢复</h2><div class="list">
   <button class="main" id="bSave">备份全部琴谱</button>
@@ -102,5 +112,6 @@
   <button id="bClose">关闭</button></div>
   <small id="bInfo"></small><small id="ver"></small>
   <small>琴谱只存在这台设备里。删掉主屏幕图标或设备损坏时会一起消失，所以请把备份文件存到 Google Drive 之类的地方。</small></dialog>
+<script src="music.js"></script>
 <script src="app.js"></script>
 </body></html>

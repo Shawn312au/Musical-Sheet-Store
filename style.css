@@ -129,3 +129,18 @@ dialog p{margin:0 0 20px}dialog div{display:flex;gap:10px;justify-content:flex-e
 #iTools{display:flex;gap:6px}
 #iTools i{display:block;width:22px;height:22px;border-radius:99px;border:1px solid #fff8}
 #play.ink #home{display:none}
+#music{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column}
+.mRow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 12px}
+.mRow h2{flex:1 1 80px;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
+.mRow select{width:auto}
+.mRow button{padding:0 12px;min-width:44px}
+.mRow [aria-pressed=true]{background:var(--act);border-color:var(--act);color:var(--on)}
+#mMore{display:contents}
+#mHint{margin:0;padding:2px 14px 6px;color:var(--soft);font-size:14px}
+#mBox{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:#8884;border:solid var(--line);border-width:1px 0}
+#mPaper{position:relative;margin:auto}
+#mPaper canvas{display:block;width:100%;height:auto;touch-action:manipulation}
+#mCv{cursor:crosshair}
+#mGhost{position:absolute;inset:0;opacity:.3;pointer-events:none}
+#mSel{justify-content:center}
+#word div{margin-top:16px}
