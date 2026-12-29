@@ -120,7 +120,7 @@ dialog p{margin:0 0 20px}dialog div{display:flex;gap:10px;justify-content:flex-e
 #kPages{padding:12px max(16px,3vw) 60px;display:grid;gap:16px;max-width:900px;margin:auto}
 #kPages img{display:block;width:100%;background:#fff;border:1px solid var(--line);border-radius:4px}
 #jump button{max-width:220px;overflow:hidden;text-overflow:ellipsis;display:block}
-#sheets{position:absolute;inset:0}
+#sheets{position:absolute;inset:0;transform-origin:0 0}
 #sheets canvas{position:absolute;pointer-events:none}
 #inkbar{position:absolute;inset:0 0 auto;background:#17100f;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 10px;z-index:3;touch-action:manipulation}
 #inkbar button{background:#2b201f;border-color:#4a3937;color:#fff;padding:0 11px;min-width:44px}

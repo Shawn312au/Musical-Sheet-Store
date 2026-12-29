@@ -13,7 +13,7 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.7';
+const APP='1.8';
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -455,7 +455,7 @@ function play(list,name){
   const pages=list.flatMap((s,n)=>s.pages.map((p,j)=>({s,n,j,id:p.id,img:el('img',{alt:`${s.title} 第 ${j+1} 页`,draggable:false})})));
   const me=pl={list,name,pages,i:0};$('sheets').replaceChildren(...pages.map(p=>p.img),...inkCv);inkLoad(me);
   pages.forEach(p=>store.bytes(p.id).then(b=>{if(pl===me){p.img.onload=()=>pl===me&&paint();p.img.src=URL.createObjectURL(b)}},()=>pl===me&&toast(`《${p.s.title}》第 ${p.j+1} 页打不开，请从备份恢复`)));
-  const go=(i,t,l)=>el('button',{textContent:t,ariaLabel:l,onclick:()=>{pl.i=i;show();tools(true)}});
+  const go=(i,t,l)=>el('button',{textContent:t,ariaLabel:l,onclick:()=>{pl.i=i;zoomTo(1);show();tools(true)}});
   $('jump').replaceChildren(...(name?list.map((s,n)=>go(pages.findIndex(p=>p.n===n),`${n+1} ${s.title}`,`跳到第 ${n+1} 首 ${s.title}`)):pages.map((_,i)=>go(i,i+1,`跳到第 ${i+1} 页`))));
   $('jump').hidden=$('jump').children.length<2;$('play').hidden=false;$('lib').inert=true;show();tools(true);
   if(!standalone&&pref.get('full','0')==='1')full(true);awake()}
@@ -480,23 +480,50 @@ function show(){
   [...$('jump').children].forEach((b,j)=>{const on=pl.name?j>=a.n&&j<=z.n:c.includes(j);b.setAttribute('aria-pressed',on);if(on)b.scrollIntoView({block:'nearest',inline:'nearest'})});
   $('pTwo').setAttribute('aria-pressed',two());$('pMusic').hidden=$('iMusic').hidden=!staffOn();paint()}
 function turn(d){tools(false);const S=spreads(),t=S.findIndex(x=>x.includes(pl.i))+d;
-  if(t>=S.length)return toast(pl.name?'歌单弹完了':'已经是最后一页');if(t<0)return toast('已经是第一页');pl.i=S[t][0];show()}
+  if(t>=S.length)return toast(pl.name?'歌单弹完了':'已经是最后一页');if(t<0)return toast('已经是第一页');pl.i=S[t][0];zoomTo(1);show()}
 function tools(on){clearTimeout(hideT);$('tools').hidden=!on;if(on)hideT=setTimeout(()=>$('tools').hidden=true,5000)}
 const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
 async function full(on){const p=document.documentElement;try{await(on?(p.requestFullscreen||p.webkitRequestFullscreen).call(p):(document.exitFullscreen||document.webkitExitFullscreen).call(document));return true}catch{return false}}
-function stop(){inkMode(false);cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;$('lib').inert=false;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false)}
+function stop(){inkMode(false);zoomTo(1);fingers.clear();pinch=pan=null;cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;$('lib').inert=false;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false)}
 $('pBack').onclick=$('home').onclick=stop;$('pFull').hidden=standalone;
 $('pTwo').onclick=()=>{pref.set('two',two()?'0':'1');show();tools(true)};
 $('pFull').onclick=async()=>{const on=!fsEl();if(await full(on))pref.set('full',on?'1':'0');else toast('这里不能全屏');tools(true)};
 $('pPdf').onclick=()=>pdf(pl.pages[pl.i].s,$('pPdf'));
+/* 放大：整个谱面一起放大和移动，笔记的位置仍按页面宽度算，所以放大时写的字缩回去还在原处 */
+let zm={z:1,x:0,y:0},pinch=null,pan=null,penAt=0,zoomT;const fingers=new Map();
+function zoomTo(z,x=0,y=0){
+  const b=$('sheets'),w=b.offsetWidth,h=b.offsetHeight;z=Math.min(4,z);if(z<1.05)z=1;const was=zm.z;
+  zm={z,x:Math.min(0,Math.max(w-w*z,x)),y:Math.min(0,Math.max(h-h*z,y))};b.style.transform=z===1?'':`translate(${zm.x}px,${zm.y}px) scale(${z})`;
+  $('pZoom').textContent=$('iZoom').textContent=z===1?'放大':'还原';
+  /* 停下来以后再把笔记画清楚一点 */
+  if(z!==was){clearTimeout(zoomT);zoomT=setTimeout(()=>pl&&paint(),120)}}
+/* 以画面上某一点为中心，放大到 z 倍；q 是手势开始时的样子 */
+const zoomAt=(z,cx,cy,q=zm,ox=cx,oy=cy)=>{const t=ink?$('inkbar').offsetHeight:0;z=Math.min(4,Math.max(1,z));zoomTo(z,cx-(ox-q.x)/q.z*z,cy-t-(oy-t-q.y)/q.z*z)};
+const mid=()=>{const[a,b]=[...fingers.values()];return{x:(a[0]+b[0])/2,y:(a[1]+b[1])/2,d:Math.hypot(a[0]-b[0],a[1]-b[1])}};
+$('pZoom').onclick=$('iZoom').onclick=()=>{const c=spreads().find(x=>x.includes(pl.i));if(zm.z>1)zoomTo(1);else{zoomTo(2,c.length>1?0:-$('sheets').offsetWidth/2,0);toast(touch?'用两根手指可以放大、缩小和移动':'用滚轮移动，按住 Ctrl 滚动可以缩放')}if(!ink)tools(true)};
+$('play').addEventListener('wheel',e=>{if(!pl||e.target.closest('.tools,#inkbar'))return;e.preventDefault();if(e.ctrlKey)zoomAt(zm.z*Math.exp(-e.deltaY/300),e.clientX,e.clientY);else if(zm.z>1)zoomTo(zm.z,zm.x-(e.shiftKey?e.deltaY:e.deltaX),zm.y-(e.shiftKey?0:e.deltaY))},{passive:false});
 let down=null;
 $('play').addEventListener('pointerdown',e=>{if(e.target.closest('.tools,#home,#inkbar')||!pl)return;
-  const pen=e.pointerType==='pen';if(cur){if(!pen||e.pointerId===cur.id)return;inkUp(e,true)}
+  const pen=e.pointerType==='pen',hand=e.pointerType==='touch';
+  if(pen){fingers.clear();pinch=pan=null;penAt=Date.now()}
+  /* 笔正在写或刚写完时碰到的多半是手掌，不当作手势 */
+  if(hand&&ink&&(cur?.pen||Date.now()-penAt<400))return;
+  if(hand){fingers.set(e.pointerId,[e.clientX,e.clientY]);try{$('play').setPointerCapture(e.pointerId)}catch{}
+    if(fingers.size===2){if(cur)inkUp(e,true);down=pan=null;pinch={...mid(),q:{...zm},on:false};return}
+    if(fingers.size>2)return}
+  if(zm.z>1&&(hand?!(ink&&finger):!ink&&e.pointerType==='mouse'))pan={id:e.pointerId,x:e.clientX,y:e.clientY,q:{...zm},on:false};
+  if(cur){if(!pen||e.pointerId===cur.id)return;inkUp(e,true)}
   if((ink?pen||e.pointerType==='mouse'||finger:pen)&&inkDown(e)){e.preventDefault();down=null;if(!ink)down=[e.clientX,e.clientY];return}
   if(ink||!e.isPrimary)return;down=[e.clientX,e.clientY]});
-$('play').addEventListener('pointermove',inkMove);
-$('play').addEventListener('pointercancel',e=>{down=null;if(cur?.id===e.pointerId)inkUp(e,true)});
-$('play').addEventListener('pointerup',e=>{if(cur){if(cur.id!==e.pointerId)return;if(inkUp(e)){down=null;return}}
+$('play').addEventListener('pointermove',e=>{
+  if(fingers.has(e.pointerId))fingers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pinch){if(fingers.size!==2||!fingers.has(e.pointerId))return;const m=mid();if(!pinch.on&&Math.abs(m.d-pinch.d)<12&&Math.hypot(m.x-pinch.x,m.y-pinch.y)<12)return;pinch.on=true;return zoomAt(pinch.q.z*m.d/Math.max(1,pinch.d),m.x,m.y,pinch.q,pinch.x,pinch.y)}
+  if(pan?.id===e.pointerId){const dx=e.clientX-pan.x,dy=e.clientY-pan.y;if(pan.on||Math.hypot(dx,dy)>10){pan.on=true;down=null;zoomTo(pan.q.z,pan.q.x+dx,pan.q.y+dy)}return}
+  inkMove(e)});
+/* 手指离开：两指手势里剩下的那根不再算点按 */
+const lift=e=>{fingers.delete(e.pointerId);if(e.pointerType==='pen')penAt=Date.now();if(pinch){if(fingers.size<2){pinch=null;fingers.clear()}return true}if(pan?.id===e.pointerId){const on=pan.on;pan=null;return on}return false};
+$('play').addEventListener('pointercancel',e=>{down=null;lift(e);if(cur?.id===e.pointerId)inkUp(e,true)});
+$('play').addEventListener('pointerup',e=>{if(lift(e)){down=null;return}if(cur){if(cur.id!==e.pointerId)return;if(inkUp(e)){down=null;return}}
   if(!down||!pl||!e.isPrimary)return;const dx=e.clientX-down[0],dy=e.clientY-down[1];down=null;
   if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy))return turn(dx<0?1:-1);
   if(Math.hypot(dx,dy)>45)return;
@@ -506,7 +533,7 @@ addEventListener('keydown',e=>{if(!pl||mu||$('ask').open)return;
   const d={ArrowRight:1,ArrowDown:1,PageDown:1,' ':1,Enter:1,ArrowLeft:-1,ArrowUp:-1,PageUp:-1}[e.key];
   if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button')&&!$('tools').hidden)return;
   if(d){e.preventDefault();if(!e.repeat)turn(d)}else if(e.key==='Escape')ink?inkMode(false):stop()});
-addEventListener('resize',()=>{if(!pl)return;if(ink)$('sheets').style.top=$('inkbar').offsetHeight+'px';show()});
+addEventListener('resize',()=>{if(!pl)return;if(ink)$('sheets').style.top=$('inkbar').offsetHeight+'px';zoomTo(1);show()});
 
 /* ---------- 笔记 ----------
    一笔是 {t:笔或荧光笔, c:颜色, w:粗细, p:[x,y,力度,…]}，长度都以页面宽度为 1，所以横竖屏、双页都对得上 */
@@ -530,7 +557,7 @@ function drawStroke(x,s,W){
 /* 图片在画面上真正的位置，去掉上下或左右的黑边 */
 function place(m){const w=m.offsetWidth,h=m.offsetHeight,k=Math.min(w/m.naturalWidth,h/m.naturalHeight),W=m.naturalWidth*k,H=m.naturalHeight*k,o=m.style.objectPosition;
   return{x:m.offsetLeft+(w-W)*(/^left|^0/.test(o)?0:/^right|^100/.test(o)?1:.5),y:m.offsetTop+(h-H)/2,W,H}}
-function fitCv(c,r){const d=devicePixelRatio||1,w=Math.round(r.W*d),h=Math.round(r.H*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}else c.getContext('2d').clearRect(0,0,w,h);
+function fitCv(c,r){const o=devicePixelRatio||1,d=Math.max(o,Math.min(o*zm.z,Math.sqrt(8e6/(r.W*r.H)))),w=Math.round(r.W*d),h=Math.round(r.H*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}else c.getContext('2d').clearRect(0,0,w,h);
   Object.assign(c.style,{left:r.x+'px',top:r.y+'px',width:r.W+'px',height:r.H+'px',display:'block'})}
 function paint(){
   if(!pl)return;const c=spreads().find(x=>x.includes(pl.i));spots=[];inkCv.forEach(x=>x.style.display='none');
@@ -542,23 +569,23 @@ function inkBar(){
   $('iUndo').disabled=!undo.length;$('iRedo').disabled=!redo.length;$('iFinger').hidden=!touch;$('iFinger').setAttribute('aria-pressed',finger);
   $('iClear').disabled=!spots.some(s=>strokesOf(s.p.id).length)}
 function inkMode(on){
-  if(ink===on)return;ink=on;$('inkbar').hidden=!on;$('play').classList.toggle('ink',on);if(on)tools(false);
-  $('sheets').style.top=on?$('inkbar').offsetHeight+'px':'0';if(pl)show()}
+  if(ink===on)return;if(!on)zoomTo(1);ink=on;$('inkbar').hidden=!on;$('play').classList.toggle('ink',on);if(on)tools(false);
+  $('sheets').style.top=on?$('inkbar').offsetHeight+'px':'0';if(zm.z>1)zoomTo(zm.z,zm.x,zm.y);if(pl)show()}
 /* 改一页的笔记：旧的整份留着，撤销时放回去 */
 function setNote(p,after,log=true){
   const before=strokesOf(p.id);if(log){undo.push([{p,before,after}]);if(undo.length>100)undo.shift();redo=[]}
   notes.set(p.id,after);saving=saving.then(()=>store.saveNote(p.id,after,p.s.id)).catch(e=>toast('笔记没有存好：'+why(e)))}
 const swap=(from,to,k)=>{const a=from.pop();if(!a)return;to.push(a);for(const x of a)setNote(x.p,x[k],false);pl.i=pl.pages.indexOf(a[0].p)<0?pl.i:pl.pages.indexOf(a[0].p);show()};
-const at=(e,s)=>{const b=$('sheets').getBoundingClientRect();return[(e.clientX-b.left-s.x)/s.W,(e.clientY-b.top-s.y)/s.W]};
+const at=(e,s)=>{const b=$('sheets').getBoundingClientRect();return[((e.clientX-b.left)/zm.z-s.x)/s.W,((e.clientY-b.top)/zm.z-s.y)/s.W]};
 const r4=v=>Math.round(v*1e4)/1e4;
-function rub(e){const[x,y]=at(e,cur.spot),near=s=>{const p=s.p,R=.012+s.w/2;for(let i=0;i<p.length;i+=3){const a=p[i],b=p[i+1],j=i+3<p.length?i+3:i,c=p[j]-a,d=p[j+1]-b,L=c*c+d*d,t=L?Math.max(0,Math.min(1,((x-a)*c+(y-b)*d)/L)):0;if(Math.hypot(x-a-t*c,y-b-t*d)<R)return true}return false};
+function rub(e){const[x,y]=at(e,cur.spot),near=s=>{const p=s.p,R=.012/zm.z+s.w/2;for(let i=0;i<p.length;i+=3){const a=p[i],b=p[i+1],j=i+3<p.length?i+3:i,c=p[j]-a,d=p[j+1]-b,L=c*c+d*d,t=L?Math.max(0,Math.min(1,((x-a)*c+(y-b)*d)/L)):0;if(Math.hypot(x-a-t*c,y-b-t*d)<R)return true}return false};
   const id=cur.spot.p.id,now=strokesOf(id),left=now.filter(s=>!near(s));if(left.length!==now.length){notes.set(id,left);paint()}}
 function inkDown(e){
-  const b=$('sheets').getBoundingClientRect(),X=e.clientX-b.left,Y=e.clientY-b.top,spot=spots.find(s=>X>=s.x&&X<=s.x+s.W&&Y>=s.y&&Y<=s.y+s.H);if(!spot||!notes.has(spot.p.id))return false;
-  cur={id:e.pointerId,spot,from:[e.clientX,e.clientY],far:0,before:strokesOf(spot.p.id)};try{$('play').setPointerCapture(e.pointerId)}catch{}
+  const b=$('sheets').getBoundingClientRect(),X=(e.clientX-b.left)/zm.z,Y=(e.clientY-b.top)/zm.z,spot=spots.find(s=>X>=s.x&&X<=s.x+s.W&&Y>=s.y&&Y<=s.y+s.H);if(!spot||!notes.has(spot.p.id))return false;
+  cur={id:e.pointerId,pen:e.pointerType==='pen',spot,from:[e.clientX,e.clientY],far:0,before:strokesOf(spot.p.id)};try{$('play').setPointerCapture(e.pointerId)}catch{}
   if(tool==='rub'){if(ink)rub(e);return true}
   const T=TOOLS.find(t=>t[0]===tool)||TOOLS[0],m=T[0]==='mark';cur.s={t:m?'mark':'pen',c:T[2],w:m?(bold?.035:.02):(bold?.006:.003),p:[]};inkAdd(e);return true}
-function inkAdd(e){const[x,y]=at(e,cur.spot),p=cur.s.p,n=p.length;if(n&&Math.hypot(x-p[n-3],y-p[n-2])<.0008)return;p.push(r4(x),r4(y),r4(e.pointerType==='pen'?e.pressure:.5));raf||=requestAnimationFrame(live)}
+function inkAdd(e){const[x,y]=at(e,cur.spot),p=cur.s.p,n=p.length;if(n&&Math.hypot(x-p[n-3],y-p[n-2])<.0008/zm.z)return;p.push(r4(x),r4(y),r4(e.pointerType==='pen'?e.pressure:.5));raf||=requestAnimationFrame(live)}
 function inkMove(e){if(e.pointerId!==cur?.id)return;cur.far=Math.max(cur.far,Math.hypot(e.clientX-cur.from[0],e.clientY-cur.from[1]));
   const all=e.getCoalescedEvents?.();for(const x of all?.length?all:[e])cur.s?inkAdd(x):(ink||cur.far>8)&&rub(x)}
 /* 返回 true 表示这一下算写字；没进笔记时，笔轻点一下仍然是翻页 */
