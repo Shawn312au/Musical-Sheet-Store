@@ -152,3 +152,4 @@ dialog p{margin:0 0 20px}dialog div{display:flex;gap:10px;justify-content:flex-e
 #mGhost{position:absolute;inset:0;opacity:.3;pointer-events:none}
 #mSel{justify-content:center}
 #word div{margin-top:16px}
+#inkbar .note8,.note8{background:#c2203a;border-color:#c2203a;color:#fff;font-weight:600}

@@ -13,9 +13,10 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.10';
+const APP='1.11';
 /* 每次更新都在最上面加一条，更新后首页会显示给用户看 */
 const NEWS=[
+  ['1.11',['编歌单时，点空白五线谱的名字，就有红色按钮“♪ 点音符”','写笔记时，“完成”旁边也有红色按钮“♪ 点音符”']],
   ['1.10',['首页标题下面显示版本号，点一下可以看更新内容、检查更新','更新后，首页会写出这次更新了什么','更新时不再重复下载大文件，快很多']],
   ['1.9',['空白五线谱上有红色大按钮“♪ 点音符”','用 Apple Pencil 点音符更可靠']],
   ['1.8',['看谱和写笔记时，两根手指可以放大']],
@@ -368,22 +369,22 @@ function openGroup(g){
   if(!store)return;gr={old:g,items:g?songs(g).map(s=>s.id):[],made:[]};
   $('gHead').textContent=g?'编辑歌单':'新建歌单';$('gDel').hidden=!g;$('gName').value=g?.name||'';$('gQ').value='';gr.was=grNow();
   drawItems();drawPick();$('group').hidden=false;$('group').scrollTop=0;$('lib').inert=true}
-/* 新加的空白五线谱，最后没有留在歌单里的就删掉，不留在曲库 */
-const closeGroup=(kept=[])=>{const gone=scores.filter(s=>gr.made.includes(s.id)&&!kept.includes(s.id));gone.forEach(s=>dropScore(s).catch(()=>{}));gr=null;$('group').hidden=true;$('lib').inert=false};
+/* 新加的空白五线谱，最后没有留在歌单里的就删掉，不留在曲库；已经点了音符的不删 */
+const closeGroup=(kept=[])=>{const gone=scores.filter(s=>gr.made.includes(s.id)&&!kept.includes(s.id)&&!s.music?.items.length);gone.forEach(s=>dropScore(s).catch(()=>{}));gr=null;$('group').hidden=true;$('lib').inert=false};
 const label=s=>el('span',{className:'t'},s.title||'未命名',el('small',{textContent:[nice(s.key),`${s.pages.length} 页`,s.composer].filter(Boolean).join('，')}));
 /* 预览：编歌单时先看整份谱，免得同名的歌选错。能加入时，右上角有“加入歌单” */
 let pk=null; // {s,urls}
 const seeBtn=(s,add,...k)=>{const b=el('button',{className:'see',onclick:()=>openPeek(s,add)},...k,label(s));b.setAttribute('aria-label','预览：'+(s.title||'未命名'));return b};
 async function openPeek(s,add){
   const me=pk={s,urls:[]};$('kTitle').textContent=s.title||'未命名';$('kInfo').textContent=[nice(s.key),`${s.pages.length} 页`,s.composer,s.line].filter(Boolean).join('，');
-  $('kAdd').hidden=!add;$('kAdd').textContent=gr.items.includes(s.id)?'再加一次':'加入歌单';
+  $('kAdd').hidden=!add;me.add=add;$('kMusic').hidden=!staffId(s);$('kAdd').textContent=gr.items.includes(s.id)?'再加一次':'加入歌单';
   const im=s.pages.map((p,i)=>{const m=el('img',{alt:`第 ${i+1} 页`});if(p.w&&p.h)m.style.aspectRatio=p.w+'/'+p.h;return m});
   $('kPages').replaceChildren(...im);$('peek').hidden=false;$('peek').scrollTop=0;$('group').inert=true;
   for(const[i,p]of s.pages.entries()){
     try{const b=await inked(p.id);if(pk!==me)return;const u=URL.createObjectURL(b);me.urls.push(u);im[i].src=u}
     catch{if(pk!==me)return;im[i].replaceWith(el('p',{className:'hint',textContent:`第 ${i+1} 页打不开，请从备份恢复`}))}}}
 const closePeek=()=>{pk?.urls.forEach(u=>URL.revokeObjectURL(u));pk=null;$('peek').hidden=true;$('kPages').replaceChildren();$('group').inert=false};
-$('kBack').onclick=closePeek;$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
+$('kBack').onclick=closePeek;$('kMusic').onclick=()=>openMusic(pk.s.id,staffId(pk.s));$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
 function addItem(s){const n=gr.items.filter(i=>i===s.id).length;gr.items.push(s.id);drawItems();drawPick();toast(n?`《${s.title}》又放了一次，共 ${n+1} 次`:`已加入《${s.title}》`)}
 /* 空白五线谱就是一首只有一页的普通曲目，所以手写、翻页、备份、PDF 都跟别的谱一样 */
 async function staffPage(){
@@ -392,7 +393,7 @@ async function staffPage(){
 async function addStaff(at){
   const me=gr,name=i=>scores.find(s=>s.id===me.items[i])?.title||'未命名',mid=at>0&&at<me.items.length;$('gStaff').disabled=$('gSave').disabled=$('gCancel').disabled=true;
   try{const D={pages:[await staffPage()],removed:[],music:Music.blank(fifths(scores.find(s=>s.id===me.items[at-1])?.key))};await saveScore(D,{title:mid?`过门：${name(at-1)} → ${name(at)}`:'空白五线谱',composer:'',key:'',line:'',tags:'过门'});
-    me.made.push(D.id);me.items.splice(at,0,D.id);drawItems();drawPick();toast('已放入空白五线谱，保存后打开歌单，就能手写或点音符')}
+    me.made.push(D.id);me.items.splice(at,0,D.id);drawItems();drawPick();toast('已放入空白五线谱，点它的名字就能点音符')}
   catch(e){toast(why(e))}
   $('gStaff').disabled=$('gSave').disabled=$('gCancel').disabled=false}
 $('gStaff').onclick=()=>{
@@ -634,7 +635,7 @@ $('iClear').onclick=async()=>{const l=[...new Map(spots.filter(s=>strokesOf(s.p.
 async function inked(id){const b=await store.bytes(id),s=await store.note(id);if(!s?.length)return b;const c=await loadCanvas(b),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);for(const k of s)drawStroke(x,k,c.width);return blobOf(c,.92)}
 
 /* ---------- 点音符：在空白五线谱上点出印刷体的谱 ---------- */
-let mu=null; // {sid,page,p:演奏中的那一页,m:谱面,undo,redo,sel,was}
+let mu=null; // {sid,page,m:谱面,undo,redo,sel,was}
 const fifths=k=>{const p=pc(k);if(p<0)return 0;return[0,-5,2,-3,4,-1,6,1,-4,3,-2,5][(p+(/m$/.test(k)?3:0))%12]};
 const KEYS=[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(v=>[v,['C♭','G♭','D♭','A♭','E♭','B♭','F','C','G','D','A','E','B','F♯','C♯'][v+7]+' 大调'+(v?`（${Math.abs(v)}${v>0?'♯':'♭'}）`:'')]);
 $('mKey').append(...KEYS.map(([value,textContent])=>el('option',{value,textContent})));$('nKey').append(...KEYS.map(([value,textContent])=>el('option',{value,textContent})));
@@ -652,18 +653,20 @@ tool2('mDur','休止',()=>mode==='r',()=>mode=mode==='r'?'n':'r');tool2('mDur','
 [['#','♯','升'],['b','♭','降'],['n','♮','还原']].forEach(([a,t,l])=>tool2('mDur',t,()=>mAcc===a,()=>{mAcc=mAcc===a?'':a;mode='n'}).setAttribute('aria-label',l));
 [['bar','小节线'],['end','终止线'],['key','转调'],['txt','和弦／文字']].forEach(([k,t])=>tool2('mMore',t,()=>mode===k,()=>mode=mode===k?'n':k));
 const snap=()=>JSON.stringify(mu.m),draftKey=()=>'music-'+mu.page;
-async function openMusic(p){
-  const s=scores.find(x=>x.id===p.s.id);inkMode(false);
+/* 从演奏画面或编歌单的预览都能进来 */
+async function openMusic(sid,page){
+  const s=scores.find(x=>x.id===sid);if(!s)return;inkMode(false);
   let m=Music.clean(s.music);
-  if(!m){try{if(!await isBlank(p.id))return toast('这一页不是空白五线谱，不能点音符')}catch(e){return toast(why(e))}if(!pl)return;m=Music.blank()}
-  mu={sid:s.id,page:p.id,p,m,undo:[],redo:[],sel:null};mu.was=snap();
+  if(!m){try{if(!await isBlank(page))return toast('这一页不是空白五线谱，不能点音符');if(!notes.has(page))notes.set(page,await store.note(page)||[])}catch(e){return toast(why(e))}if(!pl&&!pk)return;m=Music.blank()}
+  else if(!notes.has(page))try{notes.set(page,await store.note(page)||[])}catch{}
+  mu={sid,page,m,undo:[],redo:[],sel:null};mu.was=snap();
   let old=null;try{old=Music.clean(JSON.parse(pref.get(draftKey(),'null')))}catch{}
   if(old&&JSON.stringify(old)!==mu.was){mu.m=old;toast('接着上次还没存好的')}
-  mode='n';dur=4;mAcc='';mDot=false;$('mTitle').textContent=s.title||'未命名';$('music').hidden=false;$('play').inert=true;tools(false);
+  mode='n';dur=4;mAcc='';mDot=false;$('mTitle').textContent=s.title||'未命名';$('music').hidden=false;$('play').inert=$('peek').inert=true;tools(false);
   /* 手写的草稿淡淡地垫着，照着点 */
-  const g=$('mGhost').getContext('2d');g.clearRect(0,0,Music.W,Music.H);const l=strokesOf(p.id);l.forEach(k=>drawStroke(g,k,Music.W));$('mDraft').hidden=!l.length;ghost=true;
+  const g=$('mGhost').getContext('2d');g.clearRect(0,0,Music.W,Music.H);const l=strokesOf(page);l.forEach(k=>drawStroke(g,k,Music.W));$('mDraft').hidden=!l.length;ghost=true;
   muDraw();$('mBox').scrollLeft=0;$('mBox').scrollTop=$('mPaper').offsetWidth*.04}
-const closeMusic=()=>{pref.set(draftKey(),'null');mu=null;$('music').hidden=true;$('play').inert=false};
+const closeMusic=()=>{pref.set(draftKey(),'null');mu=null;$('music').hidden=true;$('play').inert=$('peek').inert=false};
 function muDraw(){Music.draw($('mCv').getContext('2d'),mu.m,{sel:mu.sel,all:true});muBar()}
 function muBar(){
   mBtns.forEach(([b,on])=>b.setAttribute('aria-pressed',on()));$('mUndo').disabled=!mu.undo.length;$('mRedo').disabled=!mu.redo.length;
@@ -721,10 +724,10 @@ $('mOk').onclick=async()=>{
     if(s.pages[0].id===me.page){const t=newCanvas(420,420*Music.H/Music.W),x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,t.width,t.height);cover=await blobOf(t,.8);rec={...rec,cover:crypto.randomUUID(),coverOf:me.page}}
     await store.saveMusic(rec,page,cover);if(cover&&s.cover)store.drop(s.cover).catch(()=>{});
     if(pl)for(const p of pl.pages)if(p.id===me.page){const u=p.img.src;p.img.src=URL.createObjectURL(page);if(u)URL.revokeObjectURL(u)}
-    closeMusic();if(pl)show();toast('已保存');
-    if(strokesOf(me.page).length&&await ask('印刷体的谱做好了。这一页的手写草稿要清掉吗？','清掉','留着')&&pl){setNote(me.p,[]);paint()}
+    closeMusic();if(pl)show();if(gr){drawItems();drawPick()}if(pk){const a=pk.add;closePeek();openPeek(scores.find(x=>x.id===me.sid),a)}toast('已保存');
+    if(strokesOf(me.page).length&&await ask('印刷体的谱做好了。这一页的手写草稿要清掉吗？','清掉','留着')){setNote(pl?.pages.find(x=>x.id===me.page)||{id:me.page,s:{id:me.sid}},[]);if(pl)paint();if(pk){const a=pk.add;await saving;closePeek();openPeek(scores.find(x=>x.id===me.sid),a)}}
   }catch(e){toast('还没有保存好：'+why(e))}finally{$('mOk').disabled=false}};
-$('staffGo').onclick=$('pMusic').onclick=$('iMusic').onclick=()=>{const p=staffOn();if(p)openMusic(p)};
+$('staffGo').onclick=$('pMusic').onclick=$('iMusic').onclick=()=>{const p=staffOn();if(p)openMusic(p.s.id,p.id)};
 
 /* ---------- PDF：每页一张 A4，直接嵌入 JPEG ---------- */
 function jpegInfo(b){for(let i=2;i<b.length;){if(b[i]!==255){i++;continue}const t=b[i+1];if(t===255){i++;continue}
