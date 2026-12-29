@@ -13,7 +13,7 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.2';
+const APP='1.3';
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -48,7 +48,7 @@ async function boot(){
   try{const all=await tx('scores','readonly',t=>reqP(t.objectStore('scores').getAll()));const gs=await tx('groups','readonly',t=>reqP(t.objectStore('groups').getAll()));store=makeStore();scores=all;groups=gs;draw()}
   catch(e){$('count').textContent='';tell('打不开谱库。请关掉重新打开；如果是无痕浏览，请换成普通窗口。');return}
   navigator.storage?.persist?.().catch(()=>{});
-  $('ver').textContent='版本 '+APP;
+  $('ver').textContent='版本 '+APP;loadScript('vendor/pinyin-pro/pinyin-pro.js').then(()=>$('q').value&&draw(),()=>{});
   if('serviceWorker'in navigator){const had=!!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)$('fresh').hidden=false});
     const reg=await navigator.serviceWorker.register('sw.js').catch(()=>null);let last=Date.now();
@@ -72,15 +72,25 @@ $('sort').value=pref.get('sort','new');
 $('sort').onchange=()=>{pref.set('sort',$('sort').value);draw()};
 $('q').oninput=()=>draw();
 const zh=new Intl.Collator('zh-CN-u-co-pinyin',{numeric:true});
+/* ---------- 搜索：不管标点和空格；没有一样的字，就找读音相同的（语音输入常听成同音字） ---------- */
+const words=t=>String(t||'').toLowerCase().replace(/♯/g,'#').replace(/♭/g,'b').split(/[^\p{L}\p{N}#]+/u).filter(Boolean);
+const facts=s=>[s.title,s.composer,s.line,s.tags,nice(s.key)].map(t=>words(t).join(''));
+const sounds=new Map();
+/* 每个字一个无声调拼音，前后留空格，免得只对上半个音 */
+const sound=t=>{if(!sounds.has(t))sounds.set(t,' '+window.pinyinPro.pinyin(t,{toneType:'none',type:'array',v:true}).join(' ')+' ');return sounds.get(t)};
+function find(all,text){
+  const q=words(text),hit=all.filter(s=>{const f=facts(s);return q.every(w=>f.some(t=>t.includes(w)))});
+  if(hit.length||!q.length||!window.pinyinPro)return{list:hit,alike:false};
+  const like=(t,w)=>t.includes(w)||(/^\p{Script=Han}{2,}$/u.test(w)?sound(t).includes(sound(w)):/^[a-z]{4,}$/.test(w)&&sound(t).replace(/ /g,'').includes(w));
+  const list=all.filter(s=>{const f=facts(s);return q.every(w=>f.some(t=>like(t,w)))});return{list,alike:!!list.length}}
 const coverImg=i=>{const m=el('img',{alt:''});store.cover(i).then(u=>m.src=u,()=>{});return m};
 function draw(){
   due();drawSets();
   aiBtn();
   keyBtns.forEach((b,p)=>{const n=scores.filter(s=>pc(s.key)===p).length;b.lastChild.textContent=n?n+' 首':'';b.setAttribute('aria-pressed',keyOn===p)});
-  const q=$('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list=scores.filter(s=>(keyOn<0||pc(s.key)===keyOn)&&q.every(w=>[s.title,s.composer,s.line,s.tags,nice(s.key)].join(' ').toLowerCase().includes(w)));
+  const{list,alike}=find(scores.filter(s=>keyOn<0||pc(s.key)===keyOn),$('q').value);
   list.sort($('sort').value==='title'?(a,b)=>zh.compare(a.title||'',b.title||''):(a,b)=>(b.created||0)-(a.created||0));
-  $('count').textContent=!scores.length?'谱库是空的':list.length===scores.length?`共 ${scores.length} 首`:list.length?`找到 ${list.length} 首`:'没有符合的谱子，换个词或再点一下琴键取消筛选';
+  $('count').textContent=!scores.length?'谱库是空的':list.length===scores.length?`共 ${scores.length} 首`:list.length?(alike?`没有完全一样的，找到 ${list.length} 首读音相同的`:`找到 ${list.length} 首`):'没有符合的谱子，换个词或再点一下琴键取消筛选';
   $('empty').hidden=scores.length>0;
   $('grid').replaceChildren(...list.map(s=>{
     const open=el('button',{className:'open'},
@@ -342,8 +352,7 @@ function drawItems(){
       grip.onpointerup=grip.onpointercancel=()=>{grip.onpointermove=grip.onpointerup=grip.onpointercancel=null;const to=[...box.children].indexOf(li);if(!gr)return;moveItem(from,to);drawItems()}};
     return li}))}
 function drawPick(){
-  const q=$('gQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list=scores.filter(s=>q.every(w=>[s.title,s.composer,s.line,s.tags,nice(s.key)].join(' ').toLowerCase().includes(w))).sort((a,b)=>zh.compare(a.title||'',b.title||''));
+  const list=find(scores,$('gQ').value).list.sort((a,b)=>zh.compare(a.title||'',b.title||''));
   $('gPick').replaceChildren(...list.map(s=>{const n=gr.items.filter(i=>i===s.id).length,b=el('button',{},label(s),el('em',{textContent:n?(n>1?`已放 ${n} 次`:'✓ 已放入'):'＋ 加入'}));
     b.onclick=()=>{gr.items.push(s.id);drawItems();drawPick();toast(n?`《${s.title}》又放了一次，共 ${n+1} 次`:`已加入《${s.title}》`)};return el('li',{},b)}));
   if(!list.length)$('gPick').append(el('p',{className:'hint',textContent:scores.length?'没有找到，换个词试试':'曲库是空的，先添加琴谱'}))}
