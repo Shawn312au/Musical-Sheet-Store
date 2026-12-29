@@ -20,6 +20,6 @@
 ## 开发
 
 纯静态网页，没有构建步骤：`python3 -m http.server`，然后打开 <http://localhost:8000>。
-改了文件后，把 `sw.js` 里的 `VERSION` 加一，设备才会更新；`app.js` 里的 `APP` 是给人看的版本号，也要加一，并把 `NEWS` 换成这次更新的内容（只写这一版），更新后会弹出来给用户看。`vendor/` 里的文件更新时要换新的文件名，因为设备会沿用旧的缓存。
+首页往下拉会刷新内容并检查更新。改了文件后，把 `sw.js` 里的 `VERSION` 加一，设备才会更新；`app.js` 里的 `APP` 是给人看的版本号，也要加一，并把 `NEWS` 换成这次更新的内容（只写这一版），更新后会弹出来给用户看。`vendor/` 里的文件更新时要换新的文件名，因为设备会沿用旧的缓存。
 
 第三方：[pdf.js](https://github.com/mozilla/pdf.js) 3.11.174、[tesseract.js](https://github.com/naptha/tesseract.js) 5.1.1（均为 Apache-2.0）、[pinyin-pro](https://github.com/zh-lx/pinyin-pro) 3.26.0（MIT），授权文件在 `vendor/` 里。
