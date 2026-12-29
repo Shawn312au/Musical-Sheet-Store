@@ -17,9 +17,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.19';
+const APP='1.20';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['在“点音符”里直接换调号时，会问你要不要整首一起转，选“整首一起转”，音符和和弦都会跟着变','更多和弦写法也能跟着转调，比如 (F)、F-C、小写的 f'];
+const NEWS=['可以“只备份改过的”：只存上次备份以后新加或改过的歌、笔记和歌单，文件小很多','恢复时，如果备份里的版本比较新，会先问你要不要换，不会自动盖掉','请把“全部”那份和后来“改过的”都留着，恢复时一份一份选'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -41,6 +41,9 @@ const makeStore=()=>({
   /* 点音符：页面图片、封面和音符一起存，要么全成功，要么全不变。页面编号不变，所以手写笔记还在 */
   saveMusic:async(s,page,cover)=>{const r={...s,saved:Date.now()},[a,b]=await Promise.all([page.arrayBuffer(),cover?.arrayBuffer()]);
     await tx(['blobs','scores'],'readwrite',t=>{const B=t.objectStore('blobs');B.put({t:'image/jpeg',b:a},s.music.page);if(b)B.put({t:'image/jpeg',b},s.cover);return reqP(t.objectStore('scores').put(r))});scores=[...scores.filter(x=>x.id!==s.id),r];draw()},
+  /* 恢复时换成备份里较新的版本：图片、资料、笔记一起存，要么全成功，要么全不变 */
+  replace:async(r,blobs,ink)=>{await tx(['blobs','scores','notes'],'readwrite',t=>{for(const[i,b]of blobs)t.objectStore('blobs').put({t:'image/jpeg',b},i);for(const[id,strokes]of ink)t.objectStore('notes').put({id,strokes});return reqP(t.objectStore('scores').put(r))});
+    for(const[i]of blobs)if(urls.has(i)){URL.revokeObjectURL(await urls.get(i).catch(()=>''));urls.delete(i)}scores=[...scores.filter(s=>s.id!==r.id),r];draw()},
   del:async id=>{await tx('scores','readwrite',t=>reqP(t.objectStore('scores').delete(id)));scores=scores.filter(s=>s.id!==id);draw()},
   /* 笔记按页存，和原图分开；写了笔记的曲目要重新备份，所以更新它的时间 */
   note:async i=>(await tx('notes','readonly',t=>reqP(t.objectStore('notes').get(i))))?.strokes||null,
@@ -865,14 +868,14 @@ async function makeZip(files,say){
   return new Blob([...out,...dir,head(0x06054b50,22,[[8,2,files.length],[10,2,files.length],[12,4,size],[16,4,at]])],{type:'application/zip'})}
 /* 备份内容：琴谱.json 是完整资料，曲目表.csv 给人看，图片按曲名分文件夹 */
 const safe=t=>(t||'未命名').replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').replace(/^\.+/,'').trim().slice(0,80)||'未命名';
-function backupFiles(list,sets,notes,bytes){
+function backupFiles(list,sets,notes,bytes,more={}){
   const files={},out=[],used=new Set();
   for(const s of list){let n=safe(s.title),k=n,i=2;while(used.has(k.toLowerCase()))k=`${n} (${i++})`;used.add(k.toLowerCase());
     s.pages.forEach((p,j)=>{files[p.id]=`谱子/${k}/第${j+1}页.jpg`;out.push([files[p.id],()=>bytes(p.id)])});
     if(s.cover){files[s.cover]=`封面/${s.cover}.jpg`;out.push([files[s.cover],()=>bytes(s.cover)])}}
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const csv='\ufeff'+[['曲名','作曲 / 作词','调','第一句歌词','标签','页数'],...list.map(s=>[s.title,s.composer,s.key,s.line,s.tags,s.pages.length])].map(r=>r.map(q).join(',')).join('\r\n');
-  return[['琴谱.json',()=>JSON.stringify({app:'my-scores',version:1,exported:new Date().toISOString(),scores:list,groups:sets,notes,files},null,1)],['曲目表.csv',()=>csv],...out]}
+  return[['琴谱.json',()=>JSON.stringify({app:'my-scores',version:1,exported:new Date().toISOString(),...more,scores:list,groups:sets,notes,files},null,1)],['曲目表.csv',()=>csv],...out]}
 const day=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
 /* iPad 上用系统的分享面板存文件；电脑上直接下载。返回 false 表示用户取消了 */
 async function deliver(blob,name){
@@ -885,16 +888,20 @@ async function deliver(blob,name){
   const u=URL.createObjectURL(blob),a=el('a',{href:u,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);return true}
 
 /* ---------- 备份与恢复 ---------- */
-const pending=l=>{const t=+pref.get('backup','0');return l.filter(s=>(s.saved||0)>t).length};
-function due(){const n=pending(scores),g=pending(groups);$('due').hidden=!(n||g);$('dueText').textContent=`有 ${[n&&`${n} 首琴谱`,g&&`${g} 个歌单`].filter(Boolean).join('、')}还没有备份。`;
-  const t=+pref.get('backup','0');$('bInfo').textContent=t?`上次备份：${new Date(t).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'})}`:'还没有备份过。'}
+/* 改过或后来导入的都算还没备份。1.19 以前导入的没有记时间，用加进来的时间 */
+const lastBackup=()=>+pref.get('backup','0'),changed=s=>Math.max(s.saved||s.created||0,s.added||0)>lastBackup(),pending=l=>l.filter(changed).length;
+const howMany=(n,g)=>[n&&`${n} 首琴谱`,g&&`${g} 个歌单`].filter(Boolean).join('、');
+function due(){const n=pending(scores),g=pending(groups),t=lastBackup();$('due').hidden=!(n||g);$('dueText').textContent=`有 ${howMany(n,g)}还没有备份。`;$('dueGo').textContent=t?'只备份改过的':'现在备份';
+  $('bPart').hidden=!t;$('bPart').disabled=!(n||g);lab($('bPart'),n||g?`只备份改过的（${howMany(n,g)}）`:'没有改过的，不用备份');
+  $('bInfo').textContent=t?`上次备份：${new Date(t).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'})}`:'还没有备份过。'}
 let packing=false;
-async function backup(){
+async function backup(part){
   if(packing)return;if(!scores.length)return toast('谱库是空的');
   if($('more').open)$('more').close();packing=true;$('dueGo').disabled=true;const at=Date.now();
-  try{await saving;const mine=new Set(scores.flatMap(s=>s.pages.map(p=>p.id))),nt=Object.fromEntries((await store.notes()).filter(n=>n.strokes.length&&mine.has(n.id)).map(n=>[n.id,n.strokes]));
-    const z=await makeZip(backupFiles(scores,groups,nt,store.bytes),(i,n)=>{if(i%5===1||i===n)tell(`正在打包 ${i} / ${n}…`)});
-    tell('');const ok=await ask(`备份准备好了，共 ${scores.length} 首，${(z.size/1e6).toFixed(1)} MB。请存到“文件”里的 Google Drive。`,'存储')&&await deliver(z,`我的琴谱备份-${day()}.zip`);
+  try{await saving;const since=lastBackup(),list=part?scores.filter(changed):scores,sets=part?groups.filter(changed):groups;if(!list.length&&!sets.length){packing=false;$('dueGo').disabled=false;return toast('没有改过的，不用备份')}
+    const mine=new Set(list.flatMap(s=>s.pages.map(p=>p.id))),nt=Object.fromEntries((await store.notes()).filter(n=>n.strokes.length&&mine.has(n.id)).map(n=>[n.id,n.strokes]));
+    const z=await makeZip(backupFiles(list,sets,nt,store.bytes,part?{part:true,since}:{}),(i,n)=>{if(i%5===1||i===n)tell(`正在打包 ${i} / ${n}…`)});
+    tell('');const ok=await ask(`${part?'改过的':'全部'}备份准备好了，共 ${howMany(list.length,part?sets.length:0)}，${(z.size/1e6).toFixed(1)} MB。请存到“文件”里的 Google Drive。${part?'之前的备份也要留着。':''}`,'存储')&&await deliver(z,`我的琴谱备份-${part?'改过的':'全部'}-${day()}-${new Date(at).toTimeString().slice(0,8).replace(/:/g,'')}.zip`);
     if(ok){pref.set('backup',at);due();toast('备份完成')}else tell('这次没有存备份。')}
   catch(e){tell('备份没有成功：'+why(e)+'。')}
   packing=false;$('dueGo').disabled=false}
@@ -907,28 +914,47 @@ async function openZip(file){
     const h=new DataView(await file.slice(x.at,x.at+30).arrayBuffer()),s=x.at+30+h.getUint16(26,true)+h.getUint16(28,true);let b=file.slice(s,s+x.len);
     if(x.how===8)b=await new Response(b.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
     const u=new Uint8Array(await b.arrayBuffer());if(crc32(u)!==x.crc)throw{code:'bad'};return u}}
-/* 只加入谱库里没有的，已有的不会被覆盖 */
+/* 谱库里没有的直接加入；已有而备份里较新、内容又不同的，问过才换；其他的不动。先恢复哪一份都可以 */
+const str=x=>typeof x==='string'?x:'';
+const plain=s=>{const m=Music.clean(s.music);return{title:str(s.title),composer:str(s.composer),key:str(s.key),line:str(s.line),tags:str(s.tags),...(s.read?{read:true}:{}),...(+s.pin>0?{pin:+s.pin}:{}),...(m&&s.pages.some(p=>p.id===s.music.page)?{music:{...m,page:s.music.page}}:{}),pages:s.pages.map(({id,w,h})=>({id,w,h}))}};
+const fineInk=l=>(Array.isArray(l)?l:[]).filter(s=>s&&typeof s.c==='string'&&s.w>0&&Array.isArray(s.p)&&s.p.length>2&&s.p.length%3===0&&s.p.every(Number.isFinite)).map(({t,c,w,p})=>({t:t==='mark'?'mark':'pen',c,w,p}));
+const plainSet=g=>({name:str(g.name)||'未命名',items:g.items.filter(i=>typeof i==='string')});
 async function restore(file){
-  if(packing||!store)return;$('more').close();packing=true;let done=0,skip=0;const bad=[];
-  try{const get=await openZip(file),d=JSON.parse(new TextDecoder().decode(await get('琴谱.json')));if(d.app!=='my-scores'||!Array.isArray(d.scores))throw{code:'bad'};
-    const str=x=>typeof x==='string'?x:'';
+  if(packing||!store)return;$('more').close();packing=true;let done=0,skip=0,up=0,kept=0;const bad=[];
+  try{await saving;const get=await openZip(file),d=JSON.parse(new TextDecoder().decode(await get('琴谱.json')));if(d.app!=='my-scores'||!Array.isArray(d.scores))throw{code:'bad'};
+    const now=Date.now(),when=s=>Math.min(+s.saved||0,now),ink=d.notes||{},sets0=(Array.isArray(d.groups)?d.groups:[]).filter(g=>str(g?.id)&&Array.isArray(g.items)),exported=Math.min(Date.parse(d.exported)||0,now);
+    /* 换新机，或接着上一份恢复：这些歌本来就在备份里，不用再提醒备份 */
+    const follow=!pending(scores)&&!pending(groups)&&(!scores.length&&!groups.length||d.part===true&&+d.since<=lastBackup()),mark=follow?{}:{added:now};
+    const bare=!scores.length,newer=[],newSets=[],held=new Set();
     for(const[i,s]of d.scores.entries()){
       tell(`正在恢复第 ${i+1} / ${d.scores.length} 首《${str(s.title)}》，请不要关掉页面。`);
-      if(scores.some(x=>x.id===s.id)){skip++;continue}
-      try{const load=async id=>store.put(new Blob([await get(d.files[id])],{type:'image/jpeg'}),id);
+      const old=scores.find(x=>x.id===s.id);
+      try{if(old){
+          if(when(s)>(old.saved||0)){let same=JSON.stringify(plain(s))===JSON.stringify(plain(old));for(const p of s.pages)same&&=JSON.stringify(fineInk(ink[p.id]))===JSON.stringify(fineInk(await store.note(p.id)));if(!same){newer.push(s);s.pages.forEach(p=>held.add(p.id));continue}}
+          skip++;continue}
+        const load=async id=>store.put(new Blob([await get(d.files[id])],{type:'image/jpeg'}),id);
         for(const p of s.pages)await load(p.id);let cover=null;if(s.cover)try{cover=await load(s.cover)}catch(e){if(isFull(e))throw e}
-        await store.save(str(s.id)||store.newId(),{title:str(s.title),composer:str(s.composer),key:str(s.key),line:str(s.line),tags:str(s.tags),cover,coverOf:cover?s.coverOf:null,created:+s.created||Date.now(),...(s.read?{read:true}:{}),...(+s.pin>0?{pin:+s.pin}:{}),...(Music.clean(s.music)&&s.pages.some(p=>p.id===s.music.page)?{music:{...Music.clean(s.music),page:s.music.page}}:{}),pages:s.pages.map(({id,w,h})=>({id,w,h}))},0);done++}
+        await store.save(str(s.id)||store.newId(),{...plain(s),cover,coverOf:cover?s.coverOf:null,created:+s.created||now,...mark},when(s));done++}
       catch(e){bad.push(`《${str(s.title)}》`);if(isFull(e)){tell(why(e));break}}}
+    let sets=0;for(const g of sets0){const old=groups.find(x=>x.id===g.id);if(old){if(when(g)>(old.saved||0)&&JSON.stringify(plainSet(g))!==JSON.stringify(plainSet(old)))newSets.push(g);continue}
+      try{await store.saveGroup({id:g.id,...plainSet(g),created:+g.created||now,...mark},when(g));sets++}catch(e){bad.push(`歌单“${str(g.name)}”`)}}
+    if(newer.length+newSets.length){tell('');const names=[...newer.map(s=>`《${str(s.title)||'未命名'}》`),...newSets.map(g=>`歌单“${str(g.name)}”`)];
+      if(await ask(`备份里的${names.slice(0,6).join('、')}${names.length>6?` 等 ${names.length} 个`:''}比这台设备上的新。要换成备份里的吗？现在的内容和笔记会被盖掉。`,'换成较新的','保留现在的')){
+        for(const s of newer)try{const old=scores.find(x=>x.id===s.id),blobs=[];for(const i of[...s.pages.map(p=>p.id),...(s.cover?[s.cover]:[])])blobs.push([i,(await get(d.files[i])).buffer]);
+            const all=s.pages.map(p=>[p.id,fineInk(ink[p.id])]);await store.replace({...plain(s),id:s.id,cover:s.cover||null,coverOf:s.cover?s.coverOf:null,created:+s.created||now,saved:when(s),...mark},blobs,all);all.forEach(([i,l])=>{notes.set(i,l);held.delete(i);pref.set('music-'+i,'null')});up++;
+            const used=new Set(scores.flatMap(x=>[...x.pages.map(p=>p.id),x.cover]));for(const i of[...old.pages.map(p=>p.id),old.cover])if(i&&!used.has(i))store.drop(i).catch(()=>{})}
+          catch(e){bad.push(`《${str(s.title)}》`)}
+        for(const g of newSets)try{await store.saveGroup({id:g.id,...plainSet(g),created:+g.created||now,...mark},when(g));up++}catch(e){bad.push(`歌单“${str(g.name)}”`)}}
+      else kept=names.length}
     /* 笔记只补到没有笔记记录的页，不盖掉现在的 */
-    let nn=0;const mine=new Set(scores.flatMap(s=>s.pages.map(p=>p.id))),fine=s=>s&&typeof s.c==='string'&&s.w>0&&Array.isArray(s.p)&&s.p.length>2&&s.p.length%3===0&&s.p.every(Number.isFinite);
-    for(const[id,l]of Object.entries(d.notes||{}))if(mine.has(id)&&Array.isArray(l))try{if(await store.note(id)===null){const ok=l.filter(fine).map(({t,c,w,p})=>({t:t==='mark'?'mark':'pen',c,w,p}));await store.saveNote(id,ok,null,0);notes.set(id,ok);nn++}}catch(e){bad.push('一页笔记')}
-    let sets=0;for(const g of Array.isArray(d.groups)?d.groups:[])if(str(g?.id)&&Array.isArray(g.items)&&!groups.some(x=>x.id===g.id)){
-      try{await store.saveGroup({id:g.id,name:str(g.name)||'未命名',items:g.items.filter(i=>typeof i==='string'),created:+g.created||Date.now()},0);sets++}catch(e){bad.push(`歌单“${str(g.name)}”`)}}
-    tell(`已恢复 ${done} 首${sets?`、${sets} 个歌单`:''}${nn?`、${nn} 页笔记`:''}。`+(skip?`${skip} 首本来就在谱库里，没有改动。`:'')+(bad.length?`没有成功：${bad.join('、')}。`:''))}
+    let nn=0;const mine=new Set(scores.flatMap(s=>s.pages.map(p=>p.id)));
+    for(const[id,l]of Object.entries(ink))if(mine.has(id)&&!held.has(id)&&Array.isArray(l))try{if(await store.note(id)===null){const ok=fineInk(l);await store.saveNote(id,ok,null,0);notes.set(id,ok);nn++}}catch(e){bad.push('一页笔记')}
+    if(follow&&!bad.length&&!kept)pref.set('backup',Math.max(lastBackup(),exported));due();
+    tell(`已恢复 ${done} 首${sets?`、${sets} 个歌单`:''}${nn?`、${nn} 页笔记`:''}。`+(up?`换成较新的 ${up} 个。`:'')+(kept?`${kept} 个保留了现在的。`:'')+(skip?`${skip} 首本来就在谱库里，没有改动。`:'')+(d.part===true&&bare?'这份只有改过的歌；还没恢复过“全部”那份的话，请再选它。':'')+(bad.length?`没有成功：${bad.join('、')}。`:''))}
   catch(e){tell('这个文件不是琴谱备份，或者已经损坏。')}
   packing=false}
 $('menu').onclick=()=>{due();$('verMsg').textContent='';$('more').showModal()};$('bClose').onclick=()=>$('more').close();
-$('bSave').onclick=$('dueGo').onclick=backup;
+$('bSave').onclick=()=>backup(false);$('bPart').onclick=()=>backup(true);$('dueGo').onclick=()=>backup(lastBackup()>0);
 $('bLoad').onchange=()=>{const f=$('bLoad').files[0];$('bLoad').value='';if(f)restore(f)};
 
 awake();
