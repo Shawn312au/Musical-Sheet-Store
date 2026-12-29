@@ -13,7 +13,16 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.9';
+const APP='1.10';
+/* 每次更新都在最上面加一条，更新后首页会显示给用户看 */
+const NEWS=[
+  ['1.10',['首页标题下面显示版本号，点一下可以看更新内容、检查更新','更新后，首页会写出这次更新了什么','更新时不再重复下载大文件，快很多']],
+  ['1.9',['空白五线谱上有红色大按钮“♪ 点音符”','用 Apple Pencil 点音符更可靠']],
+  ['1.8',['看谱和写笔记时，两根手指可以放大']],
+  ['1.7',['点音符：在空白五线谱上排出印刷体的谱']],
+  ['1.6',['歌单里两首歌中间可以加空白五线谱']],
+  ['1.5',['编歌单时可以先预览谱子']],
+  ['1.4',['常弹的歌可以置顶，一键加入歌单']]];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -51,11 +60,28 @@ async function boot(){
   try{const all=await tx('scores','readonly',t=>reqP(t.objectStore('scores').getAll()));const gs=await tx('groups','readonly',t=>reqP(t.objectStore('groups').getAll()));store=makeStore();scores=all;groups=gs;draw()}
   catch(e){$('count').textContent='';tell('打不开谱库。请关掉重新打开；如果是无痕浏览，请换成普通窗口。');return}
   navigator.storage?.persist?.().catch(()=>{});
-  $('ver').textContent='版本 '+APP;loadScript('vendor/pinyin-pro/pinyin-pro.js').then(()=>$('q').value&&draw(),()=>{});
+  news();loadScript('vendor/pinyin-pro/pinyin-pro.js').then(()=>$('q').value&&draw(),()=>{});
   if('serviceWorker'in navigator){const had=!!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)$('fresh').hidden=false});
-    const reg=await navigator.serviceWorker.register('sw.js').catch(()=>null);let last=Date.now();
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>36e5){last=Date.now();reg?.update().catch(()=>{})}})}}
+    const reg=await navigator.serviceWorker.register('sw.js').catch(()=>null);let last=Date.now();$('verCheck').hidden=!reg;
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>3e5){last=Date.now();reg?.update().catch(()=>{})}})}}
+/* ---------- 版本号与更新内容 ---------- */
+$('ver').textContent=$('verBtn').textContent='版本 v'+APP;
+const newsList=l=>l.flatMap(([v,t])=>[el('h3',{textContent:'v'+v}),el('ul',{},...t.map(x=>el('li',{textContent:x})))]);
+const newer=(a,b)=>{const p=a.split('.').map(Number),q=b.split('.').map(Number);return p[0]-q[0]||p[1]-q[1]};
+/* 更新后第一次打开：写出上次看过的版本之后的所有改动；1.9 以前没有记录，就写最近三版。新装的不显示 */
+function news(){const seen=pref.get('seen','');if(seen===APP)return;if(!seen&&!scores.length)return pref.set('seen',APP);
+  $('newsText').replaceChildren(el('b',{textContent:`已更新到 v${APP}`}),...newsList(NEWS.filter(([v],i)=>seen?newer(v,seen)>0:i<3)));$('news').hidden=false}
+$('newsOk').onclick=()=>{pref.set('seen',APP);$('news').hidden=true};
+$('verBtn').onclick=()=>{$('verNow').textContent='现在是 v'+APP;$('verList').replaceChildren(...newsList(NEWS));$('verMsg').textContent='';$('about').showModal();$('about').scrollTop=0};
+$('verClose').onclick=()=>$('about').close();
+$('verCheck').onclick=async()=>{
+  const say=t=>$('verMsg').textContent=t;$('verCheck').disabled=true;say('正在检查…');
+  try{const reg=await navigator.serviceWorker.getRegistration();if(!reg)throw 0;await reg.update();const w=reg.installing||reg.waiting;
+    if(w){say('正在下载新版本，请不要关掉…');const ok=await new Promise(r=>{const f=()=>{if(w.state==='activated')r(true);if(w.state==='redundant')r(false)};w.addEventListener('statechange',f);f()});if(!ok)throw 0;$('fresh').hidden=false}
+    if($('fresh').hidden)say('已经是最新版本。');else{say('');$('about').close();if(await ask('新版本准备好了。','现在更新'))$('freshGo').click()}}
+  catch{say('没有检查成功，请连上网络再试一次。')}
+  $('verCheck').disabled=false};
 $('freshGo').onclick=()=>bulking||packing||reading?toast('正在处理谱子，请等做完再更新'):location.reload();
 
 /* ---------- 谱库 ---------- */
