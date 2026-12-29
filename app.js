@@ -10,16 +10,16 @@ const lb=t=>el('span',{className:'lb',textContent:t});
 let toastT;
 const toast=m=>{$('toast').textContent=m;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,3200)};
 const ask=(text,yes,no='取消')=>new Promise(r=>{$('askText').textContent=text;$('askYes').textContent=yes;$('askNo').textContent=no;const d=$('ask');
-  $('askYes').onclick=()=>{d.close();r(true)};$('askNo').onclick=()=>d.close();d.onclose=()=>r(false);d.showModal()});
+  $('askYes').onclick=()=>{d.close();r(true)};$('askNo').onclick=()=>{r(0);d.close()};d.onclose=()=>r(false);d.showModal()});
 const isFull=e=>/quota/i.test(e?.name||'');
 const why=e=>isFull(e)?'存储空间满了，请先清理 iPad 空间或删掉一些旧谱':e?.code==='missing'?'找不到这页图片，请从备份恢复':'没有成功，请再试一次';
 const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true;
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.18';
+const APP='1.19';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['新功能“整首转调”：打开“点音符”，点“整首转调”，选一个调，音符、调号和和弦名一起变','五线谱可以加歌词：点“歌词”，再点一个音，可以一次打一整句','原来的“转调”改名叫“中途转调”，用法不变'];
+const NEWS=['在“点音符”里直接换调号时，会问你要不要整首一起转，选“整首一起转”，音符和和弦都会跟着变','更多和弦写法也能跟着转调，比如 (F)、F-C、小写的 f'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -794,7 +794,12 @@ $('mSharp').onclick=()=>change(()=>{const a=['','#','b','n'];mu.sel.a=a[(a.index
 $('mTie').onclick=()=>change(()=>{const v=!mu.sel.t;column(mu.sel).forEach(x=>x.t=v)});
 $('mDel').onclick=()=>change(()=>{const d=mu.sel;mu.m.items=mu.m.items.filter(i=>i!==d);if(d.k==='n'&&!mu.m.items.some(i=>i.k==='n'&&i.s===d.s&&i.c===d.c))mu.m.items=mu.m.items.filter(i=>!(i.k==='lyr'&&i.s===d.s&&i.c===d.c));mu.sel=null});
 $('mUndo').onclick=()=>back(mu.undo,mu.redo);$('mRedo').onclick=()=>back(mu.redo,mu.undo);
-$('mKey').onchange=()=>change(()=>mu.m.key=+$('mKey').value);$('mTime').onchange=()=>change(()=>mu.m.time=$('mTime').value);
+/* 已经有音符或和弦时，先问是整首转还是只改调号；关掉窗口就不改 */
+$('mKey').onchange=async()=>{const me=mu,v=+$('mKey').value;if(v===me.m.key)return;if(!me.m.items.some(i=>i.k==='n'||i.k==='txt'))return change(()=>mu.m.key=v);
+  const a=await ask(`要把整首转到 ${tonic(v)} 大调吗？音符和和弦会一起变。“只改调号”不会动音符和和弦。`,'整首一起转','只改调号');if(mu!==me)return;if(a===false)return muBar();
+  if(!a)return change(()=>mu.m.key=v);const m=Music.transpose(me.m,v);if(!m){muBar();return toast('有的音会太高或太低，不能转到这个调')}
+  change(()=>{mu.m=m;mu.sel=null});toast(`已转到 ${tonic(v)} 大调，点“完成”就保存`)};
+$('mTime').onchange=()=>change(()=>mu.m.time=$('mTime').value);
 /* 单行和大谱表之间换：小节线和转调跟着换到对应的行 */
 $('mStyle').onchange=()=>change(()=>{const v=$('mStyle').value,a=mu.m.style==='piano',b=v==='piano';mu.m.style=v;if(a===b)return;mu.sel=null;const seen=new Set();
   mu.m.items=mu.m.items.flatMap(i=>i.y===undefined?[i]:b?[{...i,y:i.y>>1}]:[{...i,y:i.y*2},{...i,y:i.y*2+1}]).filter(i=>{if(i.y===undefined)return true;const k=[i.k,i.y,i.c].join();return!seen.has(k)&&seen.add(k)})});

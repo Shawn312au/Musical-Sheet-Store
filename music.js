@@ -148,6 +148,17 @@ const syllables=t=>/\//.test(t)?[t.trim()]:t.match(/_|[A-Za-z0-9'’]+-?[，。�
 const SEMI=[0,2,4,5,7,9,11],LET='CDEFGAB',mod=(a,b)=>((a%b)+b)%b,semis=t=>SEMI[mod(t,7)]+12*Math.floor(t/7);
 const sigOf=(t,v)=>{const o=[3,0,4,1,5,2,6];return v>0&&o.slice(0,v).includes(mod(t,7))?1:v<0&&o.slice(7+v).includes(mod(t,7))?-1:0};
 const ACC={'-1':'b',0:'n',1:'#'};
+/* 一段文字里的和弦名逐个换。写法不同也认：(F)、F-C、|F、F，C、小写 f、全角。夹着英文句子的不动 */
+const ROOT=/(^|\/)([A-G])([b#♭♯]?)/g,REST=/^([\d.%*:x×~]*|N\.?C\.?|1=|key|capo)$/i;
+function chordText(text,name){
+  const s=text.replace(/[\uff01-\uff5e]/g,c=>'（），：'.includes(c)?c:String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/\u2044/g,'/').replace(/\b([A-Ga-g]) (?=[b♭#♯](?![A-Za-z]))/g,'$1');
+  let hit=false,odd=false;
+  const one=t=>{const u=/^[a-g]/.test(t)?t[0].toUpperCase()+t.slice(1).replace(/\/([a-g])/,(_,l)=>'/'+l.toUpperCase()):t,c=u.replace(/△/g,'maj').replace(/(\d)\/(\d)/g,'$1$2');if(!CHORD.test(c))return null;hit=true;return u.replace(ROOT,(_,q,r,a)=>q+name(r,a))};
+  const word=t=>{if(!t)return t;const a=one(t);if(a!==null)return a;const k=/^([(\[]*)(.*?)([)\].*:\/]*)$/.exec(t),b=k[2]&&k[2]!==t?one(k[2]):null;if(b!==null)return k[1]+b+k[3];
+    if(t.includes('-')){const p=t.split('-').map(z=>z?one(z):z);if(p.every(z=>z!==null))return p.join('-')}
+    if(!REST.test(t)&&!PART.test(t))odd=true;return t};
+  const out=s.split(/(\s+|→|->|[–—,，、|｜（）：;；=]|[\u4e00-\u9fff]+)/).map((t,j)=>j%2?t:word(t)).join('');
+  return hit&&!odd?out:text}
 /* key 是新的调号，n 是移几个半音（正为高）。有音超出能放的范围时返回 null */
 function shiftBy(m,key,n){
   const move=v=>{let to=v+key-m.key;while(to>7)to-=12;while(to<-7)to+=12;const l=mod((to-v)*4,7);return{to,d:l+7*Math.round((n*7/12-l)/7)}},keyIn=(y,c)=>keyAt(m,y,c+.5),out=new Map();
@@ -159,8 +170,7 @@ function shiftBy(m,key,n){
   const name=(root,acc,{to,d})=>{const l=LET.indexOf(root),S=SEMI[l]+(/[b♭]/.test(acc)?-1:/[#♯]/.test(acc)?1:0)+n,al=u=>mod(S-SEMI[mod(u,7)]+6,12)-6;let u=l+d;const odd=u=>/E1|B1|C-1|F-1/.test(LET[mod(u,7)]+al(u))&&al(u)!==sigOf(u,to);
     if(Math.abs(al(u))>1||odd(u))u=[u+1,u-1].filter(z=>!odd(z)).sort((a,b)=>Math.abs(al(a))-Math.abs(al(b)))[0];return LET[mod(u,7)]+(al(u)<0?'b':al(u)>0?'#':'')};
   return{...m,key:move(m.key).to,items:m.items.map(i=>{if(i.k==='n')return out.get(i);if(i.k==='key')return{...i,v:move(i.v).to};
-    if(i.k!=='txt')return{...i};const w=i.t.trim().split(/(\s+|→|->)/);if(!w.every((t,j)=>j%2||!t||CHORD.test(t)))return{...i};const mv=move(keyIn(sys(m,i.s),i.c));
-    return{...i,t:w.map((t,j)=>j%2?t:t.replace(/(^|\/)([A-G])([b#♭♯]?)/g,(_,q,r,a)=>q+name(r,a,mv))).join('')}})}}
+    if(i.k!=='txt')return{...i};const mv=move(keyIn(sys(m,i.s),i.c));return{...i,t:chordText(i.t,(r,a)=>name(r,a,mv))}})}}
 /* dir：0 就近，1 往高，-1 往低 */
 function transpose(m,key,dir=0){
   const up=mod((key-m.key)*7,12),near=up>6?up-12:up,far=near>0?near-12:near+12;if(!up)return key===m.key?m:shiftBy(m,key,0);
