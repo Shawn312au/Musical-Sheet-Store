@@ -13,7 +13,7 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.5';
+const APP='1.6';
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -321,8 +321,9 @@ $('eSave').onclick=async()=>{
     await saveScore(D,{title:$('fTitle').value.trim(),composer:$('fComposer').value.trim(),key:$('fKey').value,line:$('fLine').value.trim(),tags:$('fTags').value.trim()},(i,n)=>$('eMsg').textContent=`正在保存第 ${i} / ${n} 页…`);
     closeEdit();toast('已保存');
   }catch(e){lock(false);$('eMsg').textContent='还没有保存好。'+why(e)+'，照片还在这里，可以再按一次保存。'}};
+const dropScore=async s=>{await store.del(s.id);for(const i of[...s.pages.map(p=>p.id),s.cover])if(i)store.drop(i).catch(()=>{})};
 $('eDel').onclick=async()=>{const s=dr.old;if(!await ask(`删除《${s.title}》和它的 ${s.pages.length} 页？删除后找不回来。`,'删除'))return;
-  lock(true);try{await store.del(s.id);for(const i of[...s.pages.map(p=>p.id),s.cover])if(i)store.drop(i).catch(()=>{});closeEdit();toast('已删除')}catch(e){lock(false);toast(why(e))}};
+  lock(true);try{await dropScore(s);closeEdit();toast('已删除')}catch(e){lock(false);toast(why(e))}};
 
 /* ---------- 歌单：只记曲目编号和顺序，同一首可以放多次 ---------- */
 const songs=g=>g.items.map(i=>scores.find(s=>s.id===i)).filter(Boolean);
@@ -332,13 +333,14 @@ function drawSets(){
   $('setList').replaceChildren(...list.map(g=>{const n=songs(g).length,go=el('button',{className:'go'},el('b',{textContent:g.name}),el('small',{textContent:n?`${n} 首，点一下开始弹`:'还没有歌'})),ed=el('button',{className:'ed',textContent:'编辑'});
     go.onclick=()=>n?play(songs(g),g.name):openGroup(g);ed.onclick=()=>openGroup(g);ed.setAttribute('aria-label','编辑歌单：'+g.name);return el('div',{className:'set'},go,ed)}));
   if(!list.length)$('setList').append(el('p',{textContent:'把要连着弹的歌放进一个歌单，弹的时候会一首接一首翻下去。'}))}
-let gr=null; // {old,items:[曲目编号],was}
+let gr=null; // {old,items:[曲目编号],was,made:[这次新加的空白五线谱]}
 const grNow=()=>JSON.stringify([$('gName').value.trim(),gr.items]);
 function openGroup(g){
-  if(!store)return;gr={old:g,items:g?songs(g).map(s=>s.id):[]};
+  if(!store)return;gr={old:g,items:g?songs(g).map(s=>s.id):[],made:[]};
   $('gHead').textContent=g?'编辑歌单':'新建歌单';$('gDel').hidden=!g;$('gName').value=g?.name||'';$('gQ').value='';gr.was=grNow();
   drawItems();drawPick();$('group').hidden=false;$('group').scrollTop=0;$('lib').inert=true}
-const closeGroup=()=>{gr=null;$('group').hidden=true;$('lib').inert=false};
+/* 新加的空白五线谱，最后没有留在歌单里的就删掉，不留在曲库 */
+const closeGroup=(kept=[])=>{const gone=scores.filter(s=>gr.made.includes(s.id)&&!kept.includes(s.id));gone.forEach(s=>dropScore(s).catch(()=>{}));gr=null;$('group').hidden=true;$('lib').inert=false};
 const label=s=>el('span',{className:'t'},s.title||'未命名',el('small',{textContent:[nice(s.key),`${s.pages.length} 页`,s.composer].filter(Boolean).join('，')}));
 /* 预览：编歌单时先看整份谱，免得同名的歌选错。能加入时，右上角有“加入歌单” */
 let pk=null; // {s,urls}
@@ -354,6 +356,22 @@ async function openPeek(s,add){
 const closePeek=()=>{pk?.urls.forEach(u=>URL.revokeObjectURL(u));pk=null;$('peek').hidden=true;$('kPages').replaceChildren();$('group').inert=false};
 $('kBack').onclick=closePeek;$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
 function addItem(s){const n=gr.items.filter(i=>i===s.id).length;gr.items.push(s.id);drawItems();drawPick();toast(n?`《${s.title}》又放了一次，共 ${n+1} 次`:`已加入《${s.title}》`)}
+/* 空白五线谱就是一首只有一页的普通曲目，所以手写、翻页、备份、PDF 都跟别的谱一样 */
+async function staffPage(){
+  const c=newCanvas(1626,2300),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.fillStyle='#333';
+  for(let r=0;r<8;r++)for(let l=0;l<5;l++)x.fillRect(110,220+r*255+l*22,c.width-220,3);
+  return{out:await blobOf(c,.92),w:c.width,h:c.height}}
+async function addStaff(at){
+  const me=gr,name=i=>scores.find(s=>s.id===me.items[i])?.title||'未命名',mid=at>0&&at<me.items.length;$('gStaff').disabled=$('gSave').disabled=$('gCancel').disabled=true;
+  try{const D={pages:[await staffPage()],removed:[]};await saveScore(D,{title:mid?`过门：${name(at-1)} → ${name(at)}`:'空白五线谱',composer:'',key:'',line:'',tags:'过门'});
+    me.made.push(D.id);me.items.splice(at,0,D.id);drawItems();drawPick();toast('已放入空白五线谱，保存后打开歌单就能写')}
+  catch(e){toast(why(e))}
+  $('gStaff').disabled=$('gSave').disabled=$('gCancel').disabled=false}
+$('gStaff').onclick=()=>{
+  const n=gr.items.length;if(n<2)return addStaff(n);
+  const name=i=>`${i+1} ${scores.find(s=>s.id===gr.items[i])?.title||'未命名'}`,go=(t,i)=>el('button',{textContent:t,onclick:()=>{$('where').close();addStaff(i)}});
+  $('wList').replaceChildren(...gr.items.slice(1).map((_,i)=>go(`${name(i)} ↔ ${name(i+1)}`,i+1)),go('放在最后',n));$('where').showModal();$('where').scrollTop=0};
+$('wClose').onclick=()=>$('where').close();
 function moveItem(a,b){const[x]=gr.items.splice(a,1);gr.items.splice(b,0,x)}
 /* 一键加入置顶的歌：已经在歌单里的不会重复放 */
 const pinsLeft=()=>pinned().filter(s=>!gr.items.includes(s.id));
@@ -390,7 +408,7 @@ $('gSave').onclick=async()=>{
   if(!gr.items.length)return toast('先选几首歌');
   const name=$('gName').value.trim();if(!name){$('gName').focus();return toast('请填歌单名称')}
   $('gSave').disabled=true;
-  try{await store.saveGroup({id:gr.old?.id||store.newId(),name,items:gr.items,created:gr.old?.created||Date.now()});closeGroup();toast('歌单已保存')}catch(e){toast(why(e))}
+  try{await store.saveGroup({id:gr.old?.id||store.newId(),name,items:gr.items,created:gr.old?.created||Date.now()});closeGroup(gr.items);toast('歌单已保存')}catch(e){toast(why(e))}
   $('gSave').disabled=false};
 $('gDel').onclick=async()=>{const g=gr.old;if(!await ask(`删除歌单“${g.name}”？里面的琴谱还会留在曲库里。`,'删除'))return;try{await store.delGroup(g.id);closeGroup();toast('歌单已删除')}catch(e){toast(why(e))}};
 

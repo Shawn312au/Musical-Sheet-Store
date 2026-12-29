@@ -58,6 +58,7 @@
     <div class="fields"><label>歌单名称<input id="gName" autocomplete="off" placeholder="如：主日敬拜 1月3日"></label>
       <h3 id="gCount"></h3><p class="hint" id="gHint">按住左边的 ≡ 拖动，或用箭头，改变顺序。</p>
       <ol class="rows" id="gItems"></ol>
+      <button id="gStaff">＋ 空白五线谱</button>
       <button id="gDel" hidden>删除这个歌单</button></div>
     <div class="fields"><button class="main" id="gPins" hidden></button><p class="hint" id="gPinHint" hidden>每周都弹的歌，先在首页点它的“置顶”，这里就能一键加入。</p>
       <label>从曲库里选歌<input id="gQ" type="search" autocomplete="off" placeholder="搜曲名、作者、歌词、标签"></label>
@@ -92,6 +93,8 @@
 </section>
 <div id="toast" role="status" hidden></div>
 <dialog id="ask"><p id="askText"></p><div><button id="askNo">取消</button><button id="askYes" class="main"></button></div></dialog>
+
+<dialog id="where"><h2>放在哪两首中间？</h2><div class="list" id="wList"></div><div><button id="wClose">取消</button></div></dialog>
 
 <dialog id="more"><h2>备份与恢复</h2><div class="list">
   <button class="main" id="bSave">备份全部琴谱</button>

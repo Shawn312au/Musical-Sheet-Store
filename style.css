@@ -84,10 +84,12 @@ dialog::backdrop{background:#0009}
 dialog p{margin:0 0 20px}dialog div{display:flex;gap:10px;justify-content:flex-end}
 .note button{margin:8px 8px 0 0}
 #home{position:absolute;left:8px;top:8px;width:44px;padding:0;border-radius:99px;border:0;background:#0006;color:#fff;font-size:24px;line-height:1;z-index:1;touch-action:manipulation}
-#more .list{display:grid;gap:10px;justify-content:stretch}
-#more .list>*{width:100%}
+#more .list,#where .list{display:grid;gap:10px;justify-content:stretch}
+#more .list>*,#where .list>*{width:100%}
+#where .list>*{white-space:normal;overflow-wrap:anywhere;padding:8px 14px}
+#where .list{margin-bottom:16px}
 #more small{color:var(--soft);display:block;margin:14px 0 0;line-height:1.5}
-#more h2{font-size:24px;margin:0 0 16px}
+#more h2,#where h2{font-size:24px;margin:0 0 16px}
 #sets{margin-bottom:26px}
 .setHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .setHead h2{font-size:24px}
