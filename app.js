@@ -17,9 +17,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.16';
+const APP='1.17';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['全新的界面：更简洁，按钮都有图标','加五线谱或空白纸时可以取名字，之后也能点“改名字”','歌单卡片显示日期，曲库可以一键清除调号筛选','看谱时，工具栏不再盖住谱面'];
+const NEWS=['新加的五线谱改成印刷谱的样式：音符小一点，线条细一点','以前做的五线谱保持原样；想换的话，打开“点音符”，再点“换新样式”','写 Verse、Chorus、副歌这些段落名会自动加框，每行开头有小节号'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -713,7 +713,7 @@ $('mKey').append(...KEYS.map(([value,textContent])=>el('option',{value,textConte
 const staffId=s=>s?.music?s.music.page:s?.pages?.length===1&&s.pages[0].w===Music.W&&s.pages[0].h===Music.H&&/过门/.test(s.tags||'')?s.pages[0].id:null;
 const staffOn=()=>pl&&spreads().find(x=>x.includes(pl.i)).map(i=>pl.pages[i]).find(p=>staffId(scores.find(s=>s.id===p.s.id))===p.id);
 async function isBlank(id){
-  const c=await loadCanvas(await store.bytes(id)),d=newCanvas(Music.W,Music.H);if(c.width!==d.width||c.height!==d.height)return false;Music.draw(d.getContext('2d'),Music.blank());
+  const c=await loadCanvas(await store.bytes(id)),d=newCanvas(Music.W,Music.H);if(c.width!==d.width||c.height!==d.height)return false;Music.draw(d.getContext('2d'),Music.blank(0,1));
   const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data,b=d.getContext('2d').getImageData(0,0,c.width,c.height).data;let bad=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])>120)bad++;return bad<200}
 let mode='n',dur=4,mAcc='',mDot=false,wide=pref.get('mzoom','1')==='1',ghost=true;
 const DUR=[[1,'全音符'],[2,'二分'],[4,'四分'],[8,'八分'],[16,'十六分']],mBtns=[];
@@ -727,7 +727,7 @@ const snap=()=>JSON.stringify(mu.m),draftKey=()=>'music-'+mu.page;
 async function openMusic(sid,page){
   const s=scores.find(x=>x.id===sid);if(!s)return;inkMode(false);
   let m=Music.clean(s.music);
-  if(!m){try{if(!await isBlank(page))return toast('这一页不是空白五线谱，不能点音符');if(!notes.has(page))notes.set(page,await store.note(page)||[])}catch(e){return toast(why(e))}if(!pl&&!gr)return;m=Music.blank()}
+  if(!m){try{if(!await isBlank(page))return toast('这一页不是空白五线谱，不能点音符');if(!notes.has(page))notes.set(page,await store.note(page)||[])}catch(e){return toast(why(e))}if(!pl&&!gr)return;m=Music.blank(0,strokesOf(page).length?1:2)}
   else if(!notes.has(page))try{notes.set(page,await store.note(page)||[])}catch{}
   mu={sid,page,m,undo:[],redo:[],sel:null};mu.was=snap();
   let old=null;try{old=Music.clean(JSON.parse(pref.get(draftKey(),'null')))}catch{}
@@ -737,12 +737,13 @@ async function openMusic(sid,page){
   const g=$('mGhost').getContext('2d');g.clearRect(0,0,Music.W,Music.H);const l=strokesOf(page);l.forEach(k=>drawStroke(g,k,Music.W));$('mDraft').hidden=!l.length;ghost=true;
   muDraw();$('mBox').scrollLeft=0;$('mBox').scrollTop=$('mPaper').offsetWidth*.04}
 const closeMusic=()=>{pref.set(draftKey(),'null');mu=null;$('music').hidden=true;$('play').inert=$('peek').inert=false;$('group').inert=!!pk};
-function muDraw(){Music.draw($('mCv').getContext('2d'),mu.m,{sel:mu.sel,all:true});muBar()}
+/* 细致的样式放大来点，所以画得更密一些才清楚 */
+function muDraw(){const c=$('mCv'),k=mu.m.v===2?1.5:1,w=Music.W*k;if(c.width!==w){c.width=w;c.height=Music.H*k}const x=c.getContext('2d');x.setTransform(k,0,0,k,0,0);Music.draw(x,mu.m,{sel:mu.sel,all:true});muBar()}
 function muBar(){
   mBtns.forEach(([b,on])=>b.setAttribute('aria-pressed',on()));$('mUndo').disabled=!mu.undo.length;$('mRedo').disabled=!mu.redo.length;
   const k=mu.sel?.k;for(const i of['mUp','mDown'])$(i).disabled=k!=='n';$('mSharp').disabled=$('mTie').disabled=k!=='n';$('mLeft').disabled=$('mRight').disabled=$('mDel').disabled=!k;$('mTie').setAttribute('aria-pressed',!!mu.sel?.t);
   $('mStyle').value=mu.m.style;$('mKey').value=mu.m.key;$('mTime').value=mu.m.time;$('nKey').hidden=mode!=='key';
-  $('mWide').textContent=wide?'看整行':'放大';$('mPaper').style.width=wide?Music.W*.9+'px':'100%';$('mGhost').hidden=!ghost;$('mDraft').setAttribute('aria-pressed',ghost);
+  $('mWide').textContent=wide?'看整行':'放大';$('mPaper').style.width=wide?Music.W*(mu.m.v===2?1.35:.9)+'px':'100%';$('mNew').hidden=mu.m.v===2;$('mGhost').hidden=!ghost;$('mDraft').setAttribute('aria-pressed',ghost);
   $('mHint').textContent=k?'蓝色的是选中的，可以用下面的键改；点别的位置继续加。':mode==='n'?'点五线谱放一个音；同一格再点别的高低就是和弦。点已有的音会选中它。':mode==='r'?'点一下放休止符。':mode==='key'?'选好要转的调，再点放在哪里。':mode==='txt'?'点一下位置，再输入和弦名或文字。':'点一下放在哪里。'}
 /* 每次改动前整份记下来，撤销时放回去；还没按完成的也先存在设备里 */
 function change(f){const b=snap();f();if(snap()!==b){mu.undo.push(b);if(mu.undo.length>200)mu.undo.shift();mu.redo=[];pref.set(draftKey(),snap())}muDraw()}
@@ -786,6 +787,7 @@ $('mKey').onchange=()=>change(()=>mu.m.key=+$('mKey').value);$('mTime').onchange
 /* 单行和大谱表之间换：小节线和转调跟着换到对应的行 */
 $('mStyle').onchange=()=>change(()=>{const v=$('mStyle').value,a=mu.m.style==='piano',b=v==='piano';mu.m.style=v;if(a===b)return;mu.sel=null;const seen=new Set();
   mu.m.items=mu.m.items.flatMap(i=>i.y===undefined?[i]:b?[{...i,y:i.y>>1}]:[{...i,y:i.y*2},{...i,y:i.y*2+1}]).filter(i=>{if(i.y===undefined)return true;const k=[i.k,i.y,i.c].join();return!seen.has(k)&&seen.add(k)})});
+$('mNew').onclick=async()=>{const me=mu;if(strokesOf(me.page).length&&!await ask('换新样式后，谱线会变窄，这一页手写的笔记可能对不准。要换吗？','换新样式'))return;if(mu===me)change(()=>mu.m.v=2)};
 $('mWide').onclick=()=>{wide=!wide;pref.set('mzoom',wide?'1':'0');muBar()};$('mDraft').onclick=()=>{ghost=!ghost;muBar()};
 $('mBack').onclick=async()=>{if(snap()!==mu.was&&!await ask('音符还没有保存，要放弃这次的改动吗？','放弃'))return;closeMusic()};
 $('mOk').onclick=async()=>{

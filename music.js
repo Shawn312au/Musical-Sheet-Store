@@ -1,17 +1,20 @@
 'use strict';
 /* 把点出来的音符画成印刷体五线谱。只管画和算位置，不碰数据库。
+   v:2 是细致的印刷样式；v:1 是 1.16 以前的大音符样式，留给已经做好的谱，免得手写的笔记对不上谱线。两种的格子完全一样。
    一页有 8 行谱，位置用格子记：s 第几行，c 第几格（0–36），p 音高（最上面一线是 0，往下每半格加 1）。
    谱面：{style:'treble|bass|piano', key:升降号数（升为正、降为负）, time:'4/4', items:[…]}
    items：音符 {k:'n',s,c,p,d,dot,a,t}、休止 {k:'r',s,c,d,dot}、小节线 {k:'bar',y,c,end}、转调 {k:'key',y,c,v}、文字 {k:'txt',s,c,t}；y 是第几组谱 */
 window.Music=(()=>{
-const W=1626,H=2300,L=110,R=W-110,TOP=221.5,ROW=255,SP=22,N=36,ROWS=8,INK='#111',TAU=Math.PI*2;
+const W=1626,H=2300,L=110,R=W-110,ROW=255,N=36,ROWS=8,INK='#111',TAU=Math.PI*2;
+/* 当前这张谱的样式：F 细致，SP 线距，LW 线宽。两种样式每行谱的中线在同一高度 */
+let F=false,SP=22,TOP=221.5,LW=3;const use=m=>{F=m.v===2;SP=F?14:22;TOP=F?237.5:221.5;LW=F?1.6:3};
 const top=s=>TOP+s*ROW,per=m=>m.style==='piano'?2:1,sys=(m,s)=>s/per(m)|0,bass=(m,s)=>m.style==='bass'||m.style==='piano'&&s%2===1;
 const keyAt=(m,y,c=0)=>{let v=m.key;m.items.filter(i=>i.k==='key'&&(i.y<y||i.y===y&&i.c<c)).sort((a,b)=>a.y-b.y||a.c-b.c).forEach(i=>v=i.v);return v};
 /* 放在第 0 格的转调，直接当作这一行开头的调号 */
 const start=(m,y)=>L+SP*(4.2+Math.abs(keyAt(m,y,1))+(y===0&&m.time?2.5:0));
 const colX=(m,y,c)=>{const a=start(m,y);return a+(R-a)*c/N};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-function hit(m,px,py){const s=clamp(Math.round((py-TOP-SP*2)/ROW),0,ROWS-1),y=sys(m,s),a=start(m,y);
+function hit(m,px,py){use(m);const s=clamp(Math.round((py-TOP-SP*2)/ROW),0,ROWS-1),y=sys(m,s),a=start(m,y);
   return{s,y,c:clamp(Math.round((px-a)/(R-a)*N),0,N),p:clamp(Math.round((py-top(s))/(SP/2)),-7,15)}}
 
 /* ---------- 笔形：沿着中线走，粗细会变 ---------- */
@@ -29,18 +32,18 @@ function acc(x,a,y,t){
   else if(t==='n'){line(x,a-.3*SP,y-1.4*SP,a-.3*SP,y+.66*SP,.11*SP);line(x,a+.3*SP,y-.66*SP,a+.3*SP,y+1.4*SP,.11*SP);for(const d of[-.45,.45])line(x,a-.33*SP,y+(d+.12)*SP,a+.33*SP,y+(d-.12)*SP,.26*SP)}}
 const SH=[0,3,-1,2,5,1,4],FL=[4,1,5,2,6,3,7];
 function keySig(x,a,s,v,old,low){const list=v>0?SH:FL,n=Math.abs(v||old),src=v?list:old>0?SH:FL;for(let i=0;i<n;i++)acc(x,a+i*SP,top(s)+(src[i]+(low?2:0))*SP/2,v?(v>0?'#':'b'):'n')}
-function head(x,a,y,d){x.save();x.translate(a,y);x.beginPath();
+function head(x,a,y,d){x.save();x.translate(a,y);if(F)x.scale(.95,.95);x.beginPath();
   if(d===1){x.ellipse(0,0,.88*SP,.52*SP,0,0,TAU);x.ellipse(0,0,.42*SP,.36*SP,.9,0,TAU,true)}
   else{x.rotate(-.36);x.ellipse(0,0,.7*SP,.48*SP,0,0,TAU);if(d===2)x.ellipse(0,0,.58*SP,.25*SP,-.1,0,TAU,true)}
   x.fill();x.restore()}
-function flag(x,a,y,k){x.beginPath();x.moveTo(a-1,y);x.bezierCurveTo(a+.1*SP,y+k*1.05*SP,a+1.35*SP,y+k*1.5*SP,a+.82*SP,y+k*3*SP);x.bezierCurveTo(a+1.05*SP,y+k*1.95*SP,a+.45*SP,y+k*1.5*SP,a-1,y+k*1.15*SP);x.fill()}
+function flag(x,a,y,k){x.beginPath();if(F){x.moveTo(a-.6,y);x.bezierCurveTo(a+.1*SP,y+k*.9*SP,a+1.25*SP,y+k*1.2*SP,a+.75*SP,y+k*2.6*SP);x.bezierCurveTo(a+.95*SP,y+k*1.6*SP,a+.4*SP,y+k*1.25*SP,a-.6,y+k*.95*SP);x.fill();return}x.moveTo(a-1,y);x.bezierCurveTo(a+.1*SP,y+k*1.05*SP,a+1.35*SP,y+k*1.5*SP,a+.82*SP,y+k*3*SP);x.bezierCurveTo(a+1.05*SP,y+k*1.95*SP,a+.45*SP,y+k*1.5*SP,a-1,y+k*1.15*SP);x.fill()}
 function rest(x,a,s,d){const t=top(s);
   if(d===1)x.fillRect(a-.62*SP,t+SP,1.24*SP,.55*SP);
   else if(d===2)x.fillRect(a-.62*SP,t+1.45*SP,1.24*SP,.55*SP);
   else if(d===4)brush(x,a,t+2*SP,[[-.3,-1.5,.1],[.1,-1,.22],[.32,-.62,.4],[0,-.22,.46],[-.2,.02,.36],[.12,.45,.2],[.42,.82,.12],[.05,.62,.26],[-.32,.75,.32],[-.28,1.15,.2],[.02,1.5,.07]]);
   else for(let i=0;i<(d===16?2:1);i++){const b=t+(1.55+i)*SP,o=-i*.27*SP;ball(x,a-.32*SP+o,b,.25);brush(x,a+o,b,[[-.42,.12,.12],[-.02,.24,.13],[.42,-.12,.1]]);if(!i)line(x,a+.42*SP,b-.14*SP,a-(d===16?.28:.05)*SP,t+(d===16?4:3)*SP,.13*SP)}}
 /* 两头尖、中间粗的弧线 */
-function arc(x,a,b,y,k,h=.9){const w=Math.max(10,b-a),q=k*Math.min(1.6,h+w/SP*.05)*SP;x.beginPath();x.moveTo(a,y);x.bezierCurveTo(a+w*.25,y+q,a+w*.75,y+q,a+w,y);x.bezierCurveTo(a+w*.75,y+q+k*4,a+w*.25,y+q+k*4,a,y);x.fill()}
+function arc(x,a,b,y,k,h=.9){const w=Math.max(10,b-a),q=k*Math.min(1.6,h+w/SP*.05)*SP;x.beginPath();x.moveTo(a,y);x.bezierCurveTo(a+w*.25,y+q,a+w*.75,y+q,a+w,y);const t=F?2.8:4;x.bezierCurveTo(a+w*.75,y+q+k*t,a+w*.25,y+q+k*t,a,y);x.fill()}
 function brace(x,a,y0,y1){const m=(y0+y1)/2,h=y1-y0;for(const k of[1,-1]){const e=k>0?y0:y1;x.beginPath();x.moveTo(a,e);x.bezierCurveTo(a-34,e+k*h*.17,a+8,e+k*h*.33,a-26,m);x.bezierCurveTo(a-6,e+k*h*.31,a-46,e+k*h*.2,a,e);x.fill()}}
 
 /* ---------- 一行谱里的先后与连尾 ---------- */
@@ -49,18 +52,34 @@ function eventsOf(m,s){const g=new Map();for(const i of m.items)if((i.k==='n'||i
   const l=[...g.values()].sort((a,b)=>a.c-b.c);l.forEach(e=>e.notes.sort((a,b)=>a.p-b.p));return l}
 function beamsOf(m,s,ev){const y=sys(m,s),bars=m.items.filter(i=>i.k==='bar'&&i.y===y).map(i=>i.c).sort((a,b)=>a-b),[n,b]=(m.time||'4/4').split('/').map(Number),unit=b===8&&n%3===0?1.5:1,out=[];let t=0,g=null,beat=-1,k=0;
   for(const e of ev){while(k<bars.length&&bars[k]<=e.c){k++;t=0;g=null}
-    const now=Math.floor(t/unit+1e-6);if(e.notes.length&&e.d>=8){if(g&&beat===now)g.push(e);else{g=[e];out.push(g)}beat=now}else g=null;t+=beats(e)}
+    const now=Math.floor(t/unit+1e-6);if(e.notes.length&&e.d>=8){if(g&&beat===now)g.push(e);else{g=[e];g.at=now;g.bar=k;out.push(g)}beat=now}else g=null;t+=beats(e)}
+  /* 印刷谱的习惯：4/4 里第 1、2 拍或第 3、4 拍都是八分音符时，四个连成一组 */
+  if(F&&b===4&&n===4)for(let i=0;i<out.length-1;i++){const p=out[i],q=out[i+1],ok=g=>g.length===2&&g.every(e=>e.d===8&&!e.dot);if(ok(p)&&ok(q)&&p.at%2===0&&q.at===p.at+1&&p.bar===q.bar){p.push(...q);out.splice(i+1,1)}}
   return out.filter(g=>g.length>1)}
 
+/* 每行开头的小节号：数前面几行有音符的小节，开头不满一小节的弱起不算 */
+function barNo(m,y){
+  const P=per(m),[n,d]=(m.time||'').split('/').map(Number);let no=1;
+  for(let r=0;r<y;r++){const bars=[-1,...m.items.filter(i=>i.k==='bar'&&i.y===r).map(i=>i.c).sort((a,b)=>a-b),N+1];
+    for(let j=0;j<bars.length-1;j++){let most=0;for(let s=r*P;s<r*P+P;s++)most=Math.max(most,eventsOf(m,s).filter(e=>e.c>bars[j]&&e.c<bars[j+1]).reduce((a,e)=>a+beats(e),0));
+      if(most&&!(r===0&&j===0&&n&&bars.length>2&&most<n*4/d-1e-6))no++}}
+  return no}
+const CHORD=/^[A-G][b#♭♯]?(maj|min|dim|aug|sus|add|omit|[mM°ø+\-\d()b#♭♯])*(\/[A-G][b#♭♯]?)?$/,PART=/^((pre-?|post-?)?(intro|verse|chorus|bridge|tag|outro|ending|interlude|solo|coda|instrumental)|前奏|主歌|副歌|桥段|橋段|间奏|間奏|尾奏|过门|過門)\s*\d*$/i,SANS='-apple-system,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif';
+/* 和弦名：降号和升号缩小抬高，如 B♭/D */
+function chord(x,t,a,y){const main=`25px ${SANS}`;x.font=main;
+  t.replace(/([A-G])([b#♭♯])/g,'$1\n$2\n').split('\n').forEach((p,i)=>{if(i%2){x.save();x.translate(a+6.5,y-13);x.scale(.62,.62);acc(x,0,0,/[b♭]/.test(p)?'b':'#');x.restore();a+=12}else{x.fillText(p,a,y);a+=x.measureText(p).width}});return a}
+function boxed(x,t,a,y,px){x.font=`${px}px ${SANS}`;const w=x.measureText(t).width+px*.7,h=px*1.4;x.lineWidth=1.5;x.strokeRect(a,y-h,w,h);x.textAlign='center';x.textBaseline='middle';x.fillText(t,a+w/2,y-h*.47);x.textAlign='left';x.textBaseline='alphabetic'}
+
 function draw(x,m,{sel=null,all=false}={}){
-  x.save();x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#333';for(let s=0;s<ROWS;s++)for(let l=0;l<5;l++)x.fillRect(L,220+s*ROW+l*SP,R-L,3);
+  use(m);x.save();x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#333';for(let s=0;s<ROWS;s++)for(let l=0;l<5;l++)x.fillRect(L,top(s)+l*SP-LW/2,R-L,LW);
   const P=per(m),used=Math.max(-1,...m.items.map(i=>i.y??sys(m,i.s))),paint=i=>x.fillStyle=x.strokeStyle=sel&&i===sel?'#1450d2':INK;
   for(let y=0;y<ROWS/P;y++){if(!all&&y>used)continue;const a=y*P,b=a+P-1;paint();
-    if(P>1){line(x,L+1.5,top(a)-1.5,L+1.5,top(b)+4*SP+1.5,3);brace(x,L-8,top(a),top(b)+4*SP)}
+    if(F&&P===1){const u=top(a),v=u+4*SP;line(x,L+.8,u,L+.8,v,LW);line(x,L-9,u-5,L-9,v+5,5);line(x,L-11.5,u-5,L-1,u-9,2);line(x,L-11.5,v+5,L-1,v+9,2)}
+    if(P>1){line(x,L+LW/2,top(a)-LW/2,L+LW/2,top(b)+4*SP+LW/2,LW);brace(x,L-8,top(a),top(b)+4*SP)}
     for(let s=a;s<=b;s++){const low=bass(m,s),k=keyAt(m,y,1);low?bassClef(x,L+1.9*SP,top(s)+SP):treble(x,L+1.9*SP,top(s)+3*SP);if(k)keySig(x,L+4.1*SP,s,k,0,low);
       if(y===0&&m.time){const[n,d]=m.time.split('/'),tx=L+SP*(4.9+Math.abs(k));x.font=`bold ${SP*2.75}px "Times New Roman",Times,serif`;x.textAlign='center';x.textBaseline='alphabetic';x.fillText(n,tx,top(s)+SP*1.93);x.fillText(d,tx,top(s)+SP*3.93)}}}
   for(const i of m.items){
-    if(i.k==='bar'){paint(i);const X=Math.min(R-1.5,colX(m,i.y,i.c)),a=top(i.y*P)-1.5,b=top(i.y*P+P-1)+4*SP+1.5;if(i.end){line(x,X-15,a,X-15,b,3);line(x,X-4,a,X-4,b,10)}else line(x,X,a,X,b,3)}
+    if(i.k==='bar'){paint(i);const X=Math.min(R-LW/2,colX(m,i.y,i.c)),a=top(i.y*P)-LW/2,b=top(i.y*P+P-1)+4*SP+LW/2;if(i.end){const g=F?.55:1;line(x,X-15*g,a,X-15*g,b,LW);line(x,X-4*g,a,X-4*g,b,10*g)}else line(x,X,a,X,b,LW)}
     if(i.k==='key'&&i.c){paint(i);const old=keyAt(m,i.y,i.c);for(let s=i.y*P;s<(i.y+1)*P;s++)keySig(x,colX(m,i.y,i.c),s,i.v,old,bass(m,s))}}
   const hi=[];
   for(let s=0;s<ROWS;s++){const ev=eventsOf(m,s),y=sys(m,s),Y=p=>top(s)+p*SP/2,groups=beamsOf(m,s,ev);
@@ -80,7 +99,7 @@ function draw(x,m,{sel=null,all=false}={}){
       paint();if(e.d>1){line(x,e.sx,e.from,e.sx,e.end,.13*SP);if(e.d>=8&&!e.beam)for(let i=0;i<(e.d===16?2:1);i++)flag(x,e.sx,e.end+(e.up?1:-1)*i*.85*SP,e.up?1:-1)}
       /* 相邻的音（二度）错开放，不叠在一起 */
       const seq=e.up?[...e.notes].reverse():e.notes;let last=null,off=false;const sh=new Map();for(const i of seq){off=last!==null&&Math.abs(i.p-last)===1&&!off;sh.set(i,off?(e.up?1:-1)*1.2*SP:0);last=i.p}
-      const lo=Math.min(...sh.values()),ro=Math.max(...sh.values()),lead=p=>{x.fillStyle=INK;x.fillRect(e.x+lo-1.05*SP,Y(p)-1.5,2.1*SP+ro-lo,3)};
+      const lo=Math.min(...sh.values()),ro=Math.max(...sh.values()),lead=p=>{x.fillStyle=INK;x.fillRect(e.x+lo-1.05*SP,Y(p)-LW/2,2.1*SP+ro-lo,LW)};
       for(let p=-2;p>=e.notes[0].p;p-=2)lead(p);for(let p=10;p<=e.notes[e.notes.length-1].p;p+=2)lead(p);
       const cols=[],dots=new Set();
       for(const i of e.notes){paint(i);const X=e.x+sh.get(i);head(x,X,Y(i.p),e.d);
@@ -90,14 +109,21 @@ function draw(x,m,{sel=null,all=false}={}){
       if(e.notes.some(i=>i.t)){paint();const nx=ev[n+1],k=e.up?1:-1,same=nx&&e.notes.filter(i=>nx.notes.some(j=>j.p===i.p));
         if(same?.length)for(const[q,i]of same.entries()){const kk=same.length>1?(q<same.length/2?-1:1):k;arc(x,e.x+.45*SP,nx.x-.45*SP,Y(i.p)+kk*.75*SP,kk,.55)}
         else{const p=e.notes[e.up?e.notes.length-1:0].p,q=nx?.notes.length?nx.notes[e.up?nx.notes.length-1:0].p:p,b=nx?.notes.length?nx.x:Math.min(R,e.x+4*SP);arc(x,e.x+.2*SP,b-.2*SP,k>0?Math.max(Y(p),Y(q))+.85*SP:Math.min(Y(p),Y(q))-.85*SP,k)}}}}
-  for(const i of m.items)if(i.k==='txt'){paint(i);x.font=`600 ${SP*1.9}px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif`;x.textAlign='left';x.textBaseline='alphabetic';
+  if(F){
+    /* 同一行的和弦排在同一高度，段落名加框放在上面，太靠近时往右让开 */
+    const row=s=>Math.min(top(s)-1.6*SP,...hi.filter(h=>h[0]===s).map(h=>h[2]-.6*SP));
+    for(let y=1;y<ROWS/P;y++)if(m.items.some(i=>i.k==='n'&&sys(m,i.s)===y)){const n=barNo(m,y);paint();if(n>1)boxed(x,String(n),L,row(y*P)+2,17)}
+    for(let s=0;s<ROWS;s++){const cy=row(s);let end=0,wide=0;for(const i of m.items.filter(i=>i.k==='txt'&&i.s===s).sort((a,b)=>a.c-b.c)){paint(i);x.textAlign='left';x.textBaseline='alphabetic';const X=colX(m,sys(m,s),i.c)-.6*SP;
+      if(PART.test(i.t.trim())){const a=Math.max(i.c<2?L:X,wide);boxed(x,i.t.trim(),a,cy-30,23);wide=a+x.measureText(i.t).width+30}
+      else{const a=Math.max(X,end);if(CHORD.test(i.t))end=chord(x,i.t,a,cy)+9;else{x.font=`24px ${SANS}`;x.fillText(i.t,a,cy);end=a+x.measureText(i.t).width+9}}}}}
+  else for(const i of m.items)if(i.k==='txt'){paint(i);x.font=`600 ${SP*1.9}px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif`;x.textAlign='left';x.textBaseline='alphabetic';
     x.fillText(i.t,colX(m,sys(m,i.s),i.c)-.6*SP,Math.min(top(i.s)-1.5*SP,...hi.filter(h=>h[0]===i.s&&Math.abs(h[1]-i.c)<3).map(h=>h[2]-.5*SP)))}
   x.restore()}
 
-const blank=(key=0)=>({v:1,style:'treble',key,time:'4/4',items:[]});
+const blank=(key=0,v=2)=>({v,style:'treble',key,time:'4/4',items:[]});
 /* 备份文件可能被改过，只收认得的内容 */
 function clean(m){
-  if(!m||typeof m!=='object'||!Array.isArray(m.items))return null;const int=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,o=blank(int(m.key,-7,7)?m.key:0);
+  if(!m||typeof m!=='object'||!Array.isArray(m.items))return null;const int=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,o=blank(int(m.key,-7,7)?m.key:0,m.v===2?2:1);
   if(['treble','bass','piano'].includes(m.style))o.style=m.style;o.time=/^\d{1,2}\/\d{1,2}$/.test(m.time)?m.time:'';const Y=ROWS/per(o)-1,D=[1,2,4,8,16];
   for(const i of m.items){if(!i||!int(i.c,0,N))continue;
     if(i.k==='n'&&int(i.s,0,ROWS-1)&&int(i.p,-9,17)&&D.includes(i.d))o.items.push({k:'n',s:i.s,c:i.c,p:i.p,d:i.d,dot:!!i.dot,a:['#','b','n'].includes(i.a)?i.a:'',t:!!i.t});
@@ -106,4 +132,4 @@ function clean(m){
     else if(i.k==='key'&&int(i.y,0,Y)&&int(i.v,-7,7))o.items.push({k:'key',y:i.y,c:i.c,v:i.v});
     else if(i.k==='txt'&&int(i.s,0,ROWS-1)&&typeof i.t==='string'&&i.t)o.items.push({k:'txt',s:i.s,c:i.c,t:i.t.slice(0,60)})}
   return o}
-return{W,H,N,hit,draw,blank,clean,colX,top,SP}})();
+return{W,H,N,hit,draw,blank,clean,colX:(m,y,c)=>(use(m),colX(m,y,c)),yOf:(m,s,p)=>(use(m),top(s)+p*SP/2)}})();
