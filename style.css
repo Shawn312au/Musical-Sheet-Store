@@ -18,9 +18,13 @@ header{background:var(--felt);color:#fff}
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:22px max(16px,3vw)}
 .top h1{font-size:clamp(32px,5vw,46px)}
 .brand{flex:1 1 160px}
-#verBtn{min-height:32px;padding:4px 0;margin-top:4px;border:0;background:none;color:#fff;font-size:15px;text-decoration:underline;text-underline-offset:3px}
-#newsText h3,#verList h3{font-size:17px;margin:10px 0 2px}
-#newsText ul,#verList ul{margin:0;padding-left:22px}
+#verText{margin:6px 0 0;font-size:15px}
+.two2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#newsVer{font-size:22px;font-weight:700}
+#news h3{font-size:17px}
+#news ul{margin:6px 0 20px;padding-left:22px;line-height:1.6}
+#updating{position:fixed;inset:0;z-index:60;background:#96172c;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#updating b{font-size:28px}
 .top #q{flex:1 1 150px;width:auto;max-width:380px;background:#fff;color:#1b1312;border-color:#fff}
 .top .main{background:#1b0f10;border-color:#1b0f10;color:#fff}
 .keys{position:relative;display:flex;height:clamp(104px,17vh,150px);background:#120b0b;padding-top:5px;gap:2px}
@@ -95,9 +99,8 @@ dialog p{margin:0 0 20px}dialog div{display:flex;gap:10px;justify-content:flex-e
 #where .list>*{white-space:normal;overflow-wrap:anywhere;padding:8px 14px}
 #where .list{margin-bottom:16px}
 #more small{color:var(--soft);display:block;margin:14px 0 0;line-height:1.5}
-#about #verList{display:block;margin-bottom:16px}
-#about p{margin:0 0 10px}#about #verMsg{margin-top:10px;min-height:24px}
-#more h2,#where h2,#about h2{font-size:24px;margin:0 0 16px}
+#verMsg{margin:0;text-align:center}#verMsg:empty{display:none}
+#more h2,#where h2,#news h2{font-size:24px;margin:0 0 16px}
 #sets{margin-bottom:26px}
 .setHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .setHead h2{font-size:24px}

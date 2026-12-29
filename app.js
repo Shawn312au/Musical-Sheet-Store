@@ -13,17 +13,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.11';
-/* 每次更新都在最上面加一条，更新后首页会显示给用户看 */
-const NEWS=[
-  ['1.11',['编歌单时，点空白五线谱的名字，就有红色按钮“♪ 点音符”','写笔记时，“完成”旁边也有红色按钮“♪ 点音符”']],
-  ['1.10',['首页标题下面显示版本号，点一下可以看更新内容、检查更新','更新后，首页会写出这次更新了什么','更新时不再重复下载大文件，快很多']],
-  ['1.9',['空白五线谱上有红色大按钮“♪ 点音符”','用 Apple Pencil 点音符更可靠']],
-  ['1.8',['看谱和写笔记时，两根手指可以放大']],
-  ['1.7',['点音符：在空白五线谱上排出印刷体的谱']],
-  ['1.6',['歌单里两首歌中间可以加空白五线谱']],
-  ['1.5',['编歌单时可以先预览谱子']],
-  ['1.4',['常弹的歌可以置顶，一键加入歌单']]];
+const APP='1.12';
+/* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
+const NEWS=['编歌单时可以加“空白纸”，用来写和弦','更新后自动重新打开，并弹出版本号和更新内容','“检查更新”搬到右上角的“备份”里'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -66,24 +58,22 @@ async function boot(){
     navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)$('fresh').hidden=false});
     const reg=await navigator.serviceWorker.register('sw.js').catch(()=>null);let last=Date.now();$('verCheck').hidden=!reg;
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>3e5){last=Date.now();reg?.update().catch(()=>{})}})}}
-/* ---------- 版本号与更新内容 ---------- */
-$('ver').textContent=$('verBtn').textContent='版本 v'+APP;
-const newsList=l=>l.flatMap(([v,t])=>[el('h3',{textContent:'v'+v}),el('ul',{},...t.map(x=>el('li',{textContent:x})))]);
-const newer=(a,b)=>{const p=a.split('.').map(Number),q=b.split('.').map(Number);return p[0]-q[0]||p[1]-q[1]};
-/* 更新后第一次打开：写出上次看过的版本之后的所有改动；1.9 以前没有记录，就写最近三版。新装的不显示 */
-function news(){const seen=pref.get('seen','');if(seen===APP)return;if(!seen&&!scores.length)return pref.set('seen',APP);
-  $('newsText').replaceChildren(el('b',{textContent:`已更新到 v${APP}`}),...newsList(NEWS.filter(([v],i)=>seen?newer(v,seen)>0:i<3)));$('news').hidden=false}
-$('newsOk').onclick=()=>{pref.set('seen',APP);$('news').hidden=true};
-$('verBtn').onclick=()=>{$('verNow').textContent='现在是 v'+APP;$('verList').replaceChildren(...newsList(NEWS));$('verMsg').textContent='';$('about').showModal();$('about').scrollTop=0};
-$('verClose').onclick=()=>$('about').close();
+/* ---------- 版本号与更新 ---------- */
+$('ver').textContent=$('verText').textContent='版本 v'+APP;
+/* 更新后第一次打开，弹出版本号和这一版的内容；新装的不弹 */
+function news(){if(pref.get('seen','')===APP)return;pref.set('seen',APP);if(!scores.length)return;
+  $('newsVer').textContent='现在是 v'+APP;$('newsList').replaceChildren(...NEWS.map(textContent=>el('li',{textContent})));$('news').showModal()}
+$('newsOk').onclick=()=>$('news').close();
+/* 网页 App 不能真的关掉自己，重新载入的效果一样 */
+function update(){if(bulking||packing||reading)return toast('正在处理谱子，请等做完再更新');$('updating').hidden=false;setTimeout(()=>location.reload(),900)}
 $('verCheck').onclick=async()=>{
   const say=t=>$('verMsg').textContent=t;$('verCheck').disabled=true;say('正在检查…');
   try{const reg=await navigator.serviceWorker.getRegistration();if(!reg)throw 0;await reg.update();const w=reg.installing||reg.waiting;
     if(w){say('正在下载新版本，请不要关掉…');const ok=await new Promise(r=>{const f=()=>{if(w.state==='activated')r(true);if(w.state==='redundant')r(false)};w.addEventListener('statechange',f);f()});if(!ok)throw 0;$('fresh').hidden=false}
-    if($('fresh').hidden)say('已经是最新版本。');else{say('');$('about').close();if(await ask('新版本准备好了。','现在更新'))$('freshGo').click()}}
+    if($('fresh').hidden)say('已经是最新版本。');else{say('');$('more').close();if(await ask('新版本准备好了。','现在更新'))update()}}
   catch{say('没有检查成功，请连上网络再试一次。')}
   $('verCheck').disabled=false};
-$('freshGo').onclick=()=>bulking||packing||reading?toast('正在处理谱子，请等做完再更新'):location.reload();
+$('freshGo').onclick=update;
 
 /* ---------- 谱库 ---------- */
 const TON=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
@@ -386,20 +376,24 @@ async function openPeek(s,add){
 const closePeek=()=>{pk?.urls.forEach(u=>URL.revokeObjectURL(u));pk=null;$('peek').hidden=true;$('kPages').replaceChildren();$('group').inert=false};
 $('kBack').onclick=closePeek;$('kMusic').onclick=()=>openMusic(pk.s.id,staffId(pk.s));$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
 function addItem(s){const n=gr.items.filter(i=>i===s.id).length;gr.items.push(s.id);drawItems();drawPick();toast(n?`《${s.title}》又放了一次，共 ${n+1} 次`:`已加入《${s.title}》`)}
-/* 空白五线谱就是一首只有一页的普通曲目，所以手写、翻页、备份、PDF 都跟别的谱一样 */
-async function staffPage(){
-  const c=newCanvas(Music.W,Music.H);Music.draw(c.getContext('2d'),Music.blank());
+/* 空白五线谱和空白纸都是一首只有一页的普通曲目，所以手写、翻页、备份、PDF 都跟别的谱一样 */
+async function staffPage(paper){
+  const c=newCanvas(Music.W,Music.H),x=c.getContext('2d');if(paper){x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height)}else Music.draw(x,Music.blank());
   return{out:await blobOf(c,.92),w:c.width,h:c.height}}
-async function addStaff(at){
-  const me=gr,name=i=>scores.find(s=>s.id===me.items[i])?.title||'未命名',mid=at>0&&at<me.items.length;$('gStaff').disabled=$('gSave').disabled=$('gCancel').disabled=true;
-  try{const D={pages:[await staffPage()],removed:[],music:Music.blank(fifths(scores.find(s=>s.id===me.items[at-1])?.key))};await saveScore(D,{title:mid?`过门：${name(at-1)} → ${name(at)}`:'空白五线谱',composer:'',key:'',line:'',tags:'过门'});
-    me.made.push(D.id);me.items.splice(at,0,D.id);drawItems();drawPick();toast('已放入空白五线谱，点它的名字就能点音符')}
+const lockAdd=b=>['gStaff','gPaper','gSave','gCancel'].forEach(i=>$(i).disabled=b);
+async function addStaff(at,paper){
+  const me=gr,own=s=>s?.pages.length===1&&/^(过门|和弦)$/.test(s.tags||''),song=i=>scores.find(s=>s.id===me.items[i]),
+    /* 取名用前后真正的歌，跳过中间的五线谱和空白纸 */
+    name=(i,d)=>{let j=i;while(own(song(j))&&song(j+d))j+=d;return song(own(song(j))?i:j)?.title||'未命名'},mid=at>0&&at<me.items.length;lockAdd(true);
+  try{const D={pages:[await staffPage(paper)],removed:[],music:paper?null:Music.blank(fifths(scores.find(s=>s.id===me.items[at-1])?.key))};await saveScore(D,{title:mid?`${paper?'和弦':'过门'}：${name(at-1,-1)} → ${name(at,1)}`:paper?'空白纸':'空白五线谱',composer:'',key:'',line:'',tags:paper?'和弦':'过门'});
+    me.made.push(D.id);me.items.splice(at,0,D.id);drawItems();drawPick();toast(paper?'已放入空白纸，保存后打开歌单，用笔写和弦':'已放入空白五线谱，点它的名字就能点音符')}
   catch(e){toast(why(e))}
-  $('gStaff').disabled=$('gSave').disabled=$('gCancel').disabled=false}
-$('gStaff').onclick=()=>{
-  const n=gr.items.length;if(n<2)return addStaff(n);
-  const name=i=>`${i+1} ${scores.find(s=>s.id===gr.items[i])?.title||'未命名'}`,go=(t,i)=>el('button',{textContent:t,onclick:()=>{$('where').close();addStaff(i)}});
+  lockAdd(false)}
+const askWhere=paper=>{
+  const n=gr.items.length;if(n<2)return addStaff(n,paper);
+  const name=i=>`${i+1} ${scores.find(s=>s.id===gr.items[i])?.title||'未命名'}`,go=(t,i)=>el('button',{textContent:t,onclick:()=>{$('where').close();addStaff(i,paper)}});
   $('wList').replaceChildren(...gr.items.slice(1).map((_,i)=>go(`${name(i)} ↔ ${name(i+1)}`,i+1)),go('放在最后',n));$('where').showModal();$('where').scrollTop=0};
+$('gStaff').onclick=()=>askWhere(false);$('gPaper').onclick=()=>askWhere(true);
 $('wClose').onclick=()=>$('where').close();
 function moveItem(a,b){const[x]=gr.items.splice(a,1);gr.items.splice(b,0,x)}
 /* 一键加入置顶的歌：已经在歌单里的不会重复放 */
@@ -831,7 +825,7 @@ async function restore(file){
     tell(`已恢复 ${done} 首${sets?`、${sets} 个歌单`:''}${nn?`、${nn} 页笔记`:''}。`+(skip?`${skip} 首本来就在谱库里，没有改动。`:'')+(bad.length?`没有成功：${bad.join('、')}。`:''))}
   catch(e){tell('这个文件不是琴谱备份，或者已经损坏。')}
   packing=false}
-$('menu').onclick=()=>{due();$('more').showModal()};$('bClose').onclick=()=>$('more').close();
+$('menu').onclick=()=>{due();$('verMsg').textContent='';$('more').showModal()};$('bClose').onclick=()=>$('more').close();
 $('bSave').onclick=$('dueGo').onclick=backup;
 $('bLoad').onchange=()=>{const f=$('bLoad').files[0];$('bLoad').value='';if(f)restore(f)};
 
