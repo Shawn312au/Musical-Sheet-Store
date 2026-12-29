@@ -110,8 +110,13 @@ dialog p{margin:0 0 20px}dialog div{display:flex;gap:10px;justify-content:flex-e
 .rows .grip{touch-action:none;cursor:grab;font-size:22px;color:var(--soft)}
 .rows .drag{background:var(--panel);box-shadow:0 4px 14px #0004;position:relative;z-index:1}
 #gPick li{padding:0}
-#gPick li>button{width:100%;justify-content:flex-start;text-align:left;white-space:normal;padding:4px 10px}
-#gPick em{font-style:normal;color:var(--act);font-size:15px;white-space:nowrap}
+.rows li>.see{flex:1;width:auto;justify-content:flex-start;text-align:left;white-space:normal}
+#gPick .see{padding:4px 0 4px 6px;gap:8px}
+#gPick .see img,#gPick .see .none{flex:none;width:54px;height:72px;object-fit:cover;object-position:top;background:#fff;border:1px solid var(--line);border-radius:4px}
+#gPick .put{width:auto;padding:0 12px;min-height:60px;color:var(--act);font-size:15px}
+#kInfo{padding:12px max(16px,3vw) 0;text-align:center}
+#kPages{padding:12px max(16px,3vw) 60px;display:grid;gap:16px;max-width:900px;margin:auto}
+#kPages img{display:block;width:100%;background:#fff;border:1px solid var(--line);border-radius:4px}
 #jump button{max-width:220px;overflow:hidden;text-overflow:ellipsis;display:block}
 #sheets{position:absolute;inset:0}
 #sheets canvas{position:absolute;pointer-events:none}

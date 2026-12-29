@@ -61,7 +61,13 @@
       <button id="gDel" hidden>删除这个歌单</button></div>
     <div class="fields"><button class="main" id="gPins" hidden></button><p class="hint" id="gPinHint" hidden>每周都弹的歌，先在首页点它的“置顶”，这里就能一键加入。</p>
       <label>从曲库里选歌<input id="gQ" type="search" autocomplete="off" placeholder="搜曲名、作者、歌词、标签"></label>
+      <p class="hint">点歌名先看谱，点“＋ 加入”放进歌单。</p>
       <ul class="rows" id="gPick"></ul></div></div>
+</section>
+
+<section class="sheet" id="peek" hidden aria-label="预览琴谱">
+  <div class="head"><button id="kBack">返回</button><h2 id="kTitle"></h2><button class="main" id="kAdd">加入歌单</button></div>
+  <p class="hint" id="kInfo"></p><div id="kPages"></div>
 </section>
 
 <section class="sheet" id="crop" hidden aria-label="调整页面">

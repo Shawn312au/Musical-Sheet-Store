@@ -13,7 +13,7 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.4';
+const APP='1.5';
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -340,6 +340,20 @@ function openGroup(g){
   drawItems();drawPick();$('group').hidden=false;$('group').scrollTop=0;$('lib').inert=true}
 const closeGroup=()=>{gr=null;$('group').hidden=true;$('lib').inert=false};
 const label=s=>el('span',{className:'t'},s.title||'未命名',el('small',{textContent:[nice(s.key),`${s.pages.length} 页`,s.composer].filter(Boolean).join('，')}));
+/* 预览：编歌单时先看整份谱，免得同名的歌选错。能加入时，右上角有“加入歌单” */
+let pk=null; // {s,urls}
+const seeBtn=(s,add,...k)=>{const b=el('button',{className:'see',onclick:()=>openPeek(s,add)},...k,label(s));b.setAttribute('aria-label','预览：'+(s.title||'未命名'));return b};
+async function openPeek(s,add){
+  const me=pk={s,urls:[]};$('kTitle').textContent=s.title||'未命名';$('kInfo').textContent=[nice(s.key),`${s.pages.length} 页`,s.composer,s.line].filter(Boolean).join('，');
+  $('kAdd').hidden=!add;$('kAdd').textContent=gr.items.includes(s.id)?'再加一次':'加入歌单';
+  const im=s.pages.map((p,i)=>{const m=el('img',{alt:`第 ${i+1} 页`});if(p.w&&p.h)m.style.aspectRatio=p.w+'/'+p.h;return m});
+  $('kPages').replaceChildren(...im);$('peek').hidden=false;$('peek').scrollTop=0;$('group').inert=true;
+  for(const[i,p]of s.pages.entries()){
+    try{const b=await inked(p.id);if(pk!==me)return;const u=URL.createObjectURL(b);me.urls.push(u);im[i].src=u}
+    catch{if(pk!==me)return;im[i].replaceWith(el('p',{className:'hint',textContent:`第 ${i+1} 页打不开，请从备份恢复`}))}}}
+const closePeek=()=>{pk?.urls.forEach(u=>URL.revokeObjectURL(u));pk=null;$('peek').hidden=true;$('kPages').replaceChildren();$('group').inert=false};
+$('kBack').onclick=closePeek;$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
+function addItem(s){const n=gr.items.filter(i=>i===s.id).length;gr.items.push(s.id);drawItems();drawPick();toast(n?`《${s.title}》又放了一次，共 ${n+1} 次`:`已加入《${s.title}》`)}
 function moveItem(a,b){const[x]=gr.items.splice(a,1);gr.items.splice(b,0,x)}
 /* 一键加入置顶的歌：已经在歌单里的不会重复放 */
 const pinsLeft=()=>pinned().filter(s=>!gr.items.includes(s.id));
@@ -353,7 +367,7 @@ function drawItems(){
   $('gItems').replaceChildren(...gr.items.map((id,i)=>{const s=scores.find(x=>x.id===id),name=s.title||'未命名';
     const b=(t,l,f,off)=>{const x=el('button',{textContent:t,disabled:!!off,onclick:f});x.setAttribute('aria-label',l+'：'+name);return x};
     const grip=el('span',{className:'pick grip',textContent:'≡'});grip.style.cssText='width:44px;padding:0;border:0;background:none;flex:none';
-    const li=el('li',{},grip,el('span',{textContent:i+1}),label(s),
+    const li=el('li',{},grip,el('span',{textContent:i+1}),seeBtn(s,false),
       b('↑','往前移',()=>{moveItem(i,i-1);drawItems()},!i),b('↓','往后移',()=>{moveItem(i,i+1);drawItems()},i===gr.items.length-1),
       b('✕','拿掉',()=>{gr.items.splice(i,1);drawItems();drawPick()}));
     grip.onpointerdown=e=>{if(!e.isPrimary)return;e.preventDefault();grip.setPointerCapture(e.pointerId);li.classList.add('drag');
@@ -367,8 +381,8 @@ function drawItems(){
     return li}))}
 function drawPick(){
   const list=find(scores,$('gQ').value).list.sort((a,b)=>zh.compare(a.title||'',b.title||''));
-  $('gPick').replaceChildren(...list.map(s=>{const n=gr.items.filter(i=>i===s.id).length,b=el('button',{},label(s),el('em',{textContent:n?(n>1?`已放 ${n} 次`:'✓ 已放入'):'＋ 加入'}));
-    b.onclick=()=>{gr.items.push(s.id);drawItems();drawPick();toast(n?`《${s.title}》又放了一次，共 ${n+1} 次`:`已加入《${s.title}》`)};return el('li',{},b)}));
+  $('gPick').replaceChildren(...list.map(s=>{const n=gr.items.filter(i=>i===s.id).length,b=el('button',{className:'put',textContent:n?(n>1?`已放 ${n} 次`:'✓ 已放入'):'＋ 加入',onclick:()=>addItem(s)});
+    b.setAttribute('aria-label',`加入歌单：${s.title||'未命名'}${n?`，已放 ${n} 次`:''}`);return el('li',{},seeBtn(s,true,s.cover?coverImg(s.cover):el('span',{className:'none'})),b)}));
   if(!list.length)$('gPick').append(el('p',{className:'hint',textContent:scores.length?'没有找到，换个词试试':'曲库是空的，先添加琴谱'}))}
 $('gQ').oninput=drawPick;$('gAdd').onclick=()=>openGroup();
 $('gCancel').onclick=async()=>{if(grNow()!==gr.was&&!await ask('歌单的改动还没有保存，要放弃吗？','放弃'))return;closeGroup()};
