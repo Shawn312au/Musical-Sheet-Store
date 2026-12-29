@@ -3,6 +3,10 @@
 const $=i=>document.getElementById(i);
 const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 const pref={get(k,d){try{return localStorage.getItem('score-'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('score-'+k,v)}catch{}}};
+/* 图标都放在 index.html 开头；按钮里有图标时，文字放在 .lb 里，改文字不会把图标冲掉 */
+const ic=n=>{const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'svg'),u=document.createElementNS(N,'use');s.setAttribute('class','ic');s.setAttribute('aria-hidden','true');u.setAttribute('href','#i-'+n);s.append(u);return s};
+const lab=(b,t)=>{(b.querySelector('.lb')||b).textContent=t};
+const lb=t=>el('span',{className:'lb',textContent:t});
 let toastT;
 const toast=m=>{$('toast').textContent=m;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,3200)};
 const ask=(text,yes,no='取消')=>new Promise(r=>{$('askText').textContent=text;$('askYes').textContent=yes;$('askNo').textContent=no;const d=$('ask');
@@ -13,9 +17,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.15';
+const APP='1.16';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['首页往下拉，出现齿轮后松手，就会刷新内容并检查更新','标题下面只写版本号，去掉了容易误导的“已是最新版本”'];
+const NEWS=['全新的界面：更简洁，按钮都有图标','加五线谱或空白纸时可以取名字，之后也能点“改名字”','歌单卡片显示日期，曲库可以一键清除调号筛选','看谱时，工具栏不再盖住谱面'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -56,7 +60,9 @@ async function boot(){
   news();loadScript('vendor/pinyin-pro/pinyin-pro.js').then(()=>$('q').value&&draw(),()=>{});
   autoUpdate()}
 /* ---------- 版本号与更新 ---------- */
-$('ver').textContent=$('verText').textContent='版本 v'+APP;
+$('ver').textContent='版本 v'+APP;lab($('verText'),'版本 v'+APP);
+/* 小绿点：刚检查过，没有发现新版本 */
+const dot=on=>$('verDot').hidden=!on;
 /* 更新后第一次打开，弹出版本号和这一版的内容；新装的不弹 */
 function news(){if(pref.get('seen','')===APP)return;pref.set('seen',APP);if(!scores.length)return;
   $('newsVer').textContent='现在是 v'+APP;$('newsList').replaceChildren(...NEWS.map(textContent=>el('li',{textContent})));$('news').showModal()}
@@ -66,13 +72,13 @@ function update(){if(bulking||packing||reading)return toast('正在处理谱子�
 /* 自动检查：打开时、回到 App 时、连上网络时、开着时每 30 分钟。had：这个画面是不是由已存好的 App 打开的（第一次安装不算更新） */
 let had=false,fresh=false,asked=false,checking=null,lastCheck=0;
 const within=(p,ms)=>Promise.race([p,new Promise((_,j)=>setTimeout(j,ms))]);
-const found=()=>{fresh=true;$('fresh').hidden=false};
+const found=()=>{fresh=true;$('fresh').hidden=false;dot(false)};
 const activated=w=>new Promise((r,j)=>{const f=()=>{if(w.state==='activated')r();if(w.state==='redundant')j()};w.addEventListener('statechange',f);f()});
 const check=()=>checking||=(async()=>{lastCheck=Date.now();
   try{const reg=await navigator.serviceWorker.getRegistration();if(!reg)throw 0;await within(reg.update(),2e4);const w=reg.installing||reg.waiting;
     if(w&&had){$('pullMsg').textContent='正在下载新版本…';await within(activated(w),18e4);found()}
-    return true}
-  catch{return false}
+    dot(!fresh);return true}
+  catch{dot(false);return false}
   finally{checking=null}})();
 /* 只在首页、没有在忙的时候问；点了“以后再说”，这次打开就不再问，首页仍留着更新按钮 */
 const idle=()=>!document.hidden&&!$('lib').inert&&!bulking&&!packing&&!reading&&!document.querySelector('dialog[open]')&&!/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
@@ -121,6 +127,7 @@ let keyOn=-1;
 const whites=[0,2,4,5,7,9,11],blacks=[[1,1],[3,2],[6,4],[8,5],[10,6]];
 const keyBtns=[];
 const mk=(p,c)=>{const b=el('button',{className:c},SHOW[p],el('small'));b.onclick=()=>{keyOn=keyOn===p?-1:p;draw()};keyBtns[p]=b;$('keys').append(b);return b};
+$('keyAll').onclick=()=>{keyOn=-1;draw()};
 whites.forEach(p=>mk(p,'w'));blacks.forEach(([p,x])=>mk(p,'b').style.left=x/7*100+'%');
 $('sort').value=pref.get('sort','new');
 $('sort').onchange=()=>{pref.set('sort',$('sort').value);draw()};
@@ -147,10 +154,12 @@ function draw(){
   due();drawSets();
   aiBtn();
   keyBtns.forEach((b,p)=>{const n=scores.filter(s=>pc(s.key)===p).length;b.lastChild.textContent=n?n+' 首':'';b.setAttribute('aria-pressed',keyOn===p)});
+  $('keyAll').textContent=`全部 · ${scores.length} 首`;$('keyAll').setAttribute('aria-pressed',keyOn<0);
   const{list,alike}=find(scores.filter(s=>keyOn<0||pc(s.key)===keyOn),$('q').value);
   list.sort($('sort').value==='title'?(a,b)=>zh.compare(a.title||'',b.title||''):(a,b)=>(b.created||0)-(a.created||0));
   list.sort((a,b)=>(a.pin||Infinity)===(b.pin||Infinity)?0:(a.pin||Infinity)-(b.pin||Infinity));
-  $('count').textContent=!scores.length?'谱库是空的':list.length===scores.length?`共 ${scores.length} 首`:list.length?(alike?`没有完全一样的，找到 ${list.length} 首读音相同的`:`找到 ${list.length} 首`):'没有符合的谱子，换个词或再点一下琴键取消筛选';
+  if(scores.length&&list.length===scores.length)$('count').replaceChildren('全部琴谱 · ',el('b',{textContent:scores.length}),' 首');
+  else $('count').textContent=!scores.length?'谱库是空的':list.length?(alike?`没有完全一样的，找到 ${list.length} 首读音相同的`:`找到 ${list.length} 首`):'没有符合的谱子，换个词或再点一下琴键取消筛选';
   $('empty').hidden=scores.length>0;
   $('grid').replaceChildren(...list.map(s=>{
     const open=el('button',{className:'open'},
@@ -246,10 +255,10 @@ $('eCancel').onclick=async()=>{if(dr.pages.some(p=>p.out)&&!await ask('刚才的
 function drawPages(){
   $('pages').replaceChildren(...dr.pages.map((p,i)=>{
     const b=el('button',{},p.url?el('img',{src:p.url,alt:`第 ${i+1} 页`}):'处理中…');b.setAttribute('aria-label',`调整第 ${i+1} 页`);b.onclick=()=>p.url&&openCrop(p);
-    const m=(t,l,f,off)=>{const x=el('button',{textContent:t,disabled:!!off,onclick:f});x.setAttribute('aria-label',l);return x};
+    const m=(t,l,f,off)=>{const x=el('button',{disabled:!!off,onclick:f},ic(t));x.setAttribute('aria-label',l);return x};
     const mv=n=>()=>{const a=dr.pages;[a[i],a[i+n]]=[a[i+n],a[i]];drawPages()};
-    return el('figure',{},b,el('figcaption',{},m('←','往前移',mv(-1),!i),`第 ${i+1} 页`,m('→','往后移',mv(1),i===dr.pages.length-1),
-      m('✕','删除此页',()=>{if(p.id)dr.removed.push(p.id);dr.pages.splice(i,1);drawPages()})))}))}
+    return el('figure',{},b,el('figcaption',{},m('left','往前移',mv(-1),!i),`第 ${i+1} 页`,m('right','往后移',mv(1),i===dr.pages.length-1),
+      m('x','删除此页',()=>{if(p.id)dr.removed.push(p.id);dr.pages.splice(i,1);drawPages()})))}))}
 async function render(p,c){
   c=c||await loadCanvas(p.file,p.rot);if(!p.quad)p.quad=findPaper(c);
   const o=flatten(c,p.quad,p.white),b=await blobOf(o);
@@ -343,7 +352,7 @@ async function readTitle(b){
 const rough=t=>!t||/^(img|image|dsc|scan|photo|pxl|screenshot|untitled|未命名|截屏|照片|扫描)[\s_\-.()\d]*$/i.test(t)||/^[\d\s_\-.:()]+$/.test(t)||/^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(t);
 const needs=s=>!!s.pages?.length&&!s.read&&rough(s.title);
 let reading=false,stopRead=false;
-function aiBtn(){const n=scores.filter(needs).length,b=$('aiAll');b.hidden=!reading&&(!store||!n);b.textContent=reading?'停止识别':`识别 ${n} 首的曲名`}
+function aiBtn(){const n=scores.filter(needs).length,b=$('aiAll');b.hidden=!reading&&(!store||!n);lab(b,reading?'停止识别':`识别 ${n} 首的曲名`)}
 async function readAll(){
   if(reading){stopRead=true;$('aiAll').disabled=true;return}
   const ids=scores.filter(needs).map(s=>s.id);if(!ids.length)return;
@@ -361,11 +370,11 @@ async function readAll(){
 $('aiAll').onclick=readAll;
 $('ai').onclick=async()=>{
   if(!dr.pages.length)return toast('先放进照片');
-  const me=dr;lock(true);$('ai').textContent='正在识别…';
+  const me=dr;lock(true);lab($('ai'),'正在识别…');
   try{const p=dr.pages[0],t=await readTitle(p.out||await store.bytes(p.id));
     if(dr===me){if(t){$('fTitle').value=t;toast('曲名认好了，请核对一下')}else toast('认不出曲名，请手动填写')}
   }catch(e){toast(e?.code==='lib'?'文字识别没有载入，请连上网络再试一次':'没有认出来，请手动填写')}
-  $('ai').textContent='识别曲名';if(dr===me)lock(false)};
+  lab($('ai'),'识别曲名');if(dr===me)lock(false)};
 
 $('eSave').onclick=async()=>{
   if(!dr.pages.length)return toast('还没有照片');
@@ -380,11 +389,13 @@ $('eDel').onclick=async()=>{const s=dr.old;if(!await ask(`删除《${s.title}》
   lock(true);try{await dropScore(s);closeEdit();toast('已删除')}catch(e){lock(false);toast(why(e))}};
 
 /* ---------- 歌单：只记曲目编号和顺序，同一首可以放多次 ---------- */
+/* 从歌单名里认出日期，如 1月3日、1/3、2027-01-03；认不出就放图标 */
+const dayOf=t=>{const m=/(\d{1,2})\s*月\s*(\d{1,2})/.exec(t)||/(?:^|\D)(?:20\d\d[./-])?(\d{1,2})[./-](\d{1,2})(?!\d)/.exec(t);return m&&+m[1]>0&&+m[1]<13&&+m[2]>0&&+m[2]<32?[+m[1],+m[2]]:null};
 const songs=g=>g.items.map(i=>scores.find(s=>s.id===i)).filter(Boolean);
 function drawSets(){
   $('sets').hidden=!scores.length&&!groups.length;
   const list=[...groups].sort((a,b)=>b.created-a.created);
-  $('setList').replaceChildren(...list.map(g=>{const n=songs(g).length,go=el('button',{className:'go'},el('b',{textContent:g.name}),el('small',{textContent:n?`${n} 首，点一下开始弹`:'还没有歌'})),ed=el('button',{className:'ed',textContent:'编辑'});
+  $('setList').replaceChildren(...list.map(g=>{const n=songs(g).length,d=dayOf(g.name||''),go=el('button',{className:'go'},d?el('span',{className:'day',ariaHidden:'true'},el('small',{textContent:d[0]+'月'}),el('b',{textContent:d[1]})):el('span',{className:'day'},ic('list')),el('span',{className:'nm'},el('b',{textContent:g.name}),el('small',{},...(n?[ic('play'),`${n} 首 · 点一下开始弹`]:['还没有歌'])))),ed=el('button',{className:'ed',textContent:'编辑'});
     go.onclick=()=>n?play(songs(g),g.name):openGroup(g);ed.onclick=()=>openGroup(g);ed.setAttribute('aria-label','编辑歌单：'+g.name);return el('div',{className:'set'},go,ed)}));
   if(!list.length)$('setList').append(el('p',{textContent:'把要连着弹的歌放进一个歌单，弹的时候会一首接一首翻下去。'}))}
 let gr=null; // {old,items:[曲目编号],was,made:[这次新加的空白五线谱]}
@@ -392,41 +403,49 @@ const grNow=()=>JSON.stringify([$('gName').value.trim(),gr.items]);
 function openGroup(g){
   if(!store)return;gr={old:g,items:g?songs(g).map(s=>s.id):[],made:[]};
   $('gHead').textContent=g?'编辑歌单':'新建歌单';$('gDel').hidden=!g;$('gName').value=g?.name||'';$('gQ').value='';gr.was=grNow();
-  drawItems();drawPick();$('group').hidden=false;$('group').scrollTop=0;$('lib').inert=true}
+  drawItems();drawPick();$('group').hidden=false;$('group').scrollTop=$('gItems').scrollTop=$('gPick').scrollTop=0;$('lib').inert=true}
 /* 新加的空白五线谱，最后没有留在歌单里的就删掉，不留在曲库；已经点了音符或写了字的不删 */
 const closeGroup=(kept=[])=>{const gone=scores.filter(s=>gr.made.includes(s.id)&&!kept.includes(s.id)&&!s.music?.items.length&&!strokesOf(s.pages[0]?.id).length);gone.forEach(s=>dropScore(s).catch(()=>{}));gr=null;$('group').hidden=true;$('lib').inert=false};
-const label=s=>el('span',{className:'t'},s.title||'未命名',el('small',{textContent:[nice(s.key),`${s.pages.length} 页`,s.composer].filter(Boolean).join('，')}));
+const label=s=>el('span',{className:'t'},el('b',{textContent:s.title||'未命名'}),el('small',{},...(s.key?[el('i',{className:'tag',textContent:nice(s.key)})]:[]),...[`${s.pages.length} 页`,s.composer].filter(Boolean).map(t=>el('span',{textContent:t}))));
+const thumb=s=>s.cover?coverImg(s.cover):el('span',{className:'none'});
 /* 预览：编歌单时先看整份谱，免得同名的歌选错。能加入时，右上角有“加入歌单” */
 let pk=null; // {s,urls}
 const seeBtn=(s,add,...k)=>{const b=el('button',{className:'see',onclick:()=>openPeek(s,add)},...k,label(s));b.setAttribute('aria-label','预览：'+(s.title||'未命名'));return b};
 async function openPeek(s,add){
   const me=pk={s,urls:[]};$('kTitle').textContent=s.title||'未命名';$('kInfo').textContent=[nice(s.key),`${s.pages.length} 页`,s.composer,s.line].filter(Boolean).join('，');
-  $('kAdd').hidden=!add;me.add=add;$('kMusic').hidden=!staffId(s);$('kWrite').hidden=!isPaper(s);$('kAdd').textContent=gr.items.includes(s.id)?'再加一次':'加入歌单';
+  $('kAdd').hidden=!add;me.add=add;$('kMusic').hidden=!staffId(s);$('kWrite').hidden=!isPaper(s);$('kName').hidden=!isOwn(s);$('kAdd').textContent=gr.items.includes(s.id)?'再加一次':'加入歌单';
   const im=s.pages.map((p,i)=>{const m=el('img',{alt:`第 ${i+1} 页`});if(p.w&&p.h)m.style.aspectRatio=p.w+'/'+p.h;return m});
   $('kPages').replaceChildren(...im);$('peek').hidden=false;$('peek').scrollTop=0;$('group').inert=true;
   for(const[i,p]of s.pages.entries()){
     try{const b=await inked(p.id);if(pk!==me)return;const u=URL.createObjectURL(b);me.urls.push(u);im[i].src=u}
     catch{if(pk!==me)return;im[i].replaceWith(el('p',{className:'hint',textContent:`第 ${i+1} 页打不开，请从备份恢复`}))}}}
 const closePeek=()=>{pk?.urls.forEach(u=>URL.revokeObjectURL(u));pk=null;$('peek').hidden=true;$('kPages').replaceChildren();$('group').inert=false};
-$('kBack').onclick=closePeek;$('kMusic').onclick=()=>openMusic(pk.s.id,staffId(pk.s));$('kWrite').onclick=()=>writeOn(pk.s,pk);$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
+$('kBack').onclick=closePeek;$('kMusic').onclick=()=>openMusic(pk.s.id,staffId(pk.s));$('kWrite').onclick=()=>writeOn(pk.s,pk);$('kName').onclick=async()=>{const me=pk,s=await rename(me.s);if(s&&pk===me){me.s=s;$('kTitle').textContent=s.title}};
+/* 五线谱和空白纸可以改名字 */
+const isOwn=s=>isPaper(s)||!!staffId(s);
+const askName=v=>new Promise(r=>{let out=null;$('rnIn').value=v;$('rename').onclose=()=>r(out);$('rnNo').onclick=()=>$('rename').close();
+  $('rnForm').onsubmit=e=>{e.preventDefault();const t=$('rnIn').value.trim();if(!t)return $('rnIn').focus();out=t;$('rename').close()};$('rename').showModal();$('rnIn').select()});
+async function rename(s){const t=await askName(s.title||'');if(!t||t===s.title)return null;const now=scores.find(x=>x.id===s.id);if(!now)return null;
+  try{await store.save(s.id,{...now,title:t});if(gr){drawItems();drawPick()}toast('名字改好了');return scores.find(x=>x.id===s.id)}catch(e){toast(why(e));return null}}
+$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
 function addItem(s){const n=gr.items.filter(i=>i===s.id).length;gr.items.push(s.id);drawItems();drawPick();toast(n?`《${s.title}》又放了一次，共 ${n+1} 次`:`已加入《${s.title}》`)}
 /* 空白五线谱和空白纸都是一首只有一页的普通曲目，所以手写、翻页、备份、PDF 都跟别的谱一样 */
 async function staffPage(paper){
   const c=newCanvas(Music.W,Music.H),x=c.getContext('2d');if(paper){x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height)}else Music.draw(x,Music.blank());
   return{out:await blobOf(c,.92),w:c.width,h:c.height}}
 const lockAdd=b=>['gStaff','gPaper','gSave','gCancel'].forEach(i=>$(i).disabled=b);
-async function addStaff(at,paper){
+async function addStaff(at,paper,called){
   const me=gr,own=s=>s?.pages.length===1&&/^(过门|和弦)$/.test(s.tags||''),song=i=>scores.find(s=>s.id===me.items[i]),
     /* 取名用前后真正的歌，跳过中间的五线谱和空白纸 */
     name=(i,d)=>{let j=i;while(own(song(j))&&song(j+d))j+=d;return song(own(song(j))?i:j)?.title||'未命名'},mid=at>0&&at<me.items.length;lockAdd(true);
-  try{const D={pages:[await staffPage(paper)],removed:[],music:paper?null:Music.blank(fifths(scores.find(s=>s.id===me.items[at-1])?.key))};await saveScore(D,{title:mid?`${paper?'和弦':'过门'}：${name(at-1,-1)} → ${name(at,1)}`:paper?'空白纸':'空白五线谱',composer:'',key:'',line:'',tags:paper?'和弦':'过门'});
+  try{const D={pages:[await staffPage(paper)],removed:[],music:paper?null:Music.blank(fifths(scores.find(s=>s.id===me.items[at-1])?.key))};await saveScore(D,{title:called||(mid?`${paper?'和弦':'过门'}：${name(at-1,-1)} → ${name(at,1)}`:paper?'空白纸':'空白五线谱'),composer:'',key:'',line:'',tags:paper?'和弦':'过门'});
     me.made.push(D.id);me.items.splice(at,0,D.id);drawItems();drawPick();if(paper)writeOn(scores.find(s=>s.id===D.id));else toast('已放入空白五线谱，点它的名字就能点音符')}
   catch(e){toast(why(e))}
   lockAdd(false)}
 const askWhere=paper=>{
-  const n=gr.items.length;if(n<2)return addStaff(n,paper);
-  const name=i=>`${i+1} ${scores.find(s=>s.id===gr.items[i])?.title||'未命名'}`,go=(t,i)=>el('button',{textContent:t,onclick:()=>{$('where').close();addStaff(i,paper)}});
-  $('wList').replaceChildren(...gr.items.slice(1).map((_,i)=>go(`${name(i)} ↔ ${name(i+1)}`,i+1)),go('放在最后',n));$('where').showModal();$('where').scrollTop=0};
+  const n=gr.items.length;$('wTitle').textContent=paper?'加空白纸':'加五线谱';$('wName').value='';$('wHint').hidden=n<2;
+  const name=i=>`${i+1} ${scores.find(s=>s.id===gr.items[i])?.title||'未命名'}`,go=(t,i)=>el('button',{textContent:t,onclick:()=>{$('where').close();addStaff(i,paper,$('wName').value.trim())}});
+  $('wList').replaceChildren(...gr.items.slice(1).map((_,i)=>go(`${name(i)} ↔ ${name(i+1)}`,i+1)),go(n<2?'放进歌单':'放在最后',n));$('where').showModal();$('where').scrollTop=0};
 $('gStaff').onclick=()=>askWhere(false);$('gPaper').onclick=()=>askWhere(true);
 $('wClose').onclick=()=>$('where').close();
 function moveItem(a,b){const[x]=gr.items.splice(a,1);gr.items.splice(b,0,x)}
@@ -434,30 +453,32 @@ function moveItem(a,b){const[x]=gr.items.splice(a,1);gr.items.splice(b,0,x)}
 const pinsLeft=()=>pinned().filter(s=>!gr.items.includes(s.id));
 function drawPins(){
   const n=pinned().length,k=pinsLeft().length;$('gPins').hidden=!n;$('gPinHint').hidden=!!n;
-  $('gPins').disabled=!k;$('gPins').textContent=!k?`置顶的 ${n} 首都已放入`:k<n?`加入其余 ${k} 首置顶的歌`:`加入置顶的 ${n} 首歌`}
+  $('gPins').disabled=!k;lab($('gPins'),!k?`置顶的 ${n} 首都已放入`:k<n?`加入其余 ${k} 首置顶的歌`:`加入置顶的 ${n} 首歌`)}
 $('gPins').onclick=()=>{const l=pinsLeft();if(!l.length)return;gr.items.push(...l.map(s=>s.id));drawItems();drawPick();toast(`已加入 ${l.length} 首置顶的歌`)};
 function drawItems(){
   drawPins();
-  $('gCount').textContent=gr.items.length?`共 ${gr.items.length} 首`:'还没有歌';$('gHint').hidden=gr.items.length<2;
+  $('gCount').textContent=`歌单内容 · ${gr.items.length} 首`;$('gHint').hidden=gr.items.length<2;$('gNone').hidden=!!gr.items.length;
   $('gItems').replaceChildren(...gr.items.map((id,i)=>{const s=scores.find(x=>x.id===id),name=s.title||'未命名';
-    const b=(t,l,f,off)=>{const x=el('button',{textContent:t,disabled:!!off,onclick:f});x.setAttribute('aria-label',l+'：'+name);return x};
-    const grip=el('span',{className:'pick grip',textContent:'≡'});grip.style.cssText='width:44px;padding:0;border:0;background:none;flex:none';
-    const li=el('li',{className:isPaper(s)?'paper':''},grip,el('span',{textContent:i+1}),seeBtn(s,false),...(isPaper(s)?[(x=>(x.className='note8',x))(b('✎ 写字','写字',()=>writeOn(s)))]:[]),
-      b('↑','往前移',()=>{moveItem(i,i-1);drawItems()},!i),b('↓','往后移',()=>{moveItem(i,i+1);drawItems()},i===gr.items.length-1),
-      b('✕','拿掉',()=>{gr.items.splice(i,1);drawItems();drawPick()}));
+    const b=(t,l,f,off)=>{const x=el('button',{disabled:!!off,onclick:f},...[].concat(t));x.setAttribute('aria-label',l+'：'+name);return x};
+    const grip=el('span',{className:'grip'},ic('grip'));
+    const cl=(x,c)=>{x.className=c;return x};
+    const li=el('li',{className:isOwn(s)?'own':''},grip,el('span',{className:'no',textContent:i+1}),seeBtn(s,false,thumb(s)),
+      ...(isOwn(s)?[el('div',{className:'acts'},cl(isPaper(s)?b([ic('pen'),lb('写字')],'写字',()=>writeOn(s)):b([ic('music'),lb('点音符')],'点音符',()=>openMusic(s.id,staffId(s))),'note8'),cl(b([ic('text'),lb('改名字')],'改名字',()=>rename(s)),'soft'))]:[]),
+      b(ic('up'),'往前移',()=>{moveItem(i,i-1);drawItems()},!i),b(ic('down'),'往后移',()=>{moveItem(i,i+1);drawItems()},i===gr.items.length-1),
+      cl(b(ic('minus'),'拿掉',()=>{gr.items.splice(i,1);drawItems();drawPick()}),'rm'));
     grip.onpointerdown=e=>{if(!e.isPrimary)return;e.preventDefault();grip.setPointerCapture(e.pointerId);li.classList.add('drag');
       const box=$('gItems'),from=i;let y0=e.clientY;
       grip.onpointermove=m=>{const y=m.clientY,p=li.previousElementSibling,n=li.nextElementSibling,mid=x=>{const r=x.getBoundingClientRect();return r.top+r.height/2};
         /* 移动的是旁边那一行，手指按住的元素不离开页面，拖动才不会中断 */
         const o=li.offsetTop;if(p&&y<mid(p))li.after(p);else if(n&&y>mid(n))li.before(n);y0+=li.offsetTop-o;
         li.style.transform=`translateY(${y-y0}px)`;
-        const g=$('group'),r=g.getBoundingClientRect();if(y>r.bottom-70)g.scrollTop+=12;else if(y<r.top+120)g.scrollTop-=12};
+        const own=box.scrollHeight>box.clientHeight+1,g=own?box:$('group'),r=g.getBoundingClientRect(),was=g.scrollTop;if(y>r.bottom-(own?40:70))g.scrollTop+=12;else if(y<r.top+(own?40:120))g.scrollTop-=12;y0-=g.scrollTop-was};
       grip.onpointerup=grip.onpointercancel=()=>{grip.onpointermove=grip.onpointerup=grip.onpointercancel=null;const to=[...box.children].indexOf(li);if(!gr)return;moveItem(from,to);drawItems()}};
     return li}))}
 function drawPick(){
   const list=find(scores,$('gQ').value).list.sort((a,b)=>zh.compare(a.title||'',b.title||''));
-  $('gPick').replaceChildren(...list.map(s=>{const n=gr.items.filter(i=>i===s.id).length,b=el('button',{className:'put',textContent:n?(n>1?`已放 ${n} 次`:'✓ 已放入'):'＋ 加入',onclick:()=>addItem(s)});
-    b.setAttribute('aria-label',`加入歌单：${s.title||'未命名'}${n?`，已放 ${n} 次`:''}`);return el('li',{},seeBtn(s,true,s.cover?coverImg(s.cover):el('span',{className:'none'})),b)}));
+  $('gPick').replaceChildren(...list.map(s=>{const n=gr.items.filter(i=>i===s.id).length,b=el('button',{className:'put',onclick:()=>addItem(s)},...(n>1?[`已放 ${n} 次`]:n?[ic('check'),'已放入']:[ic('plus'),'加入']));b.classList.toggle('in',!!n);
+    b.setAttribute('aria-label',`加入歌单：${s.title||'未命名'}${n?`，已放 ${n} 次`:''}`);return el('li',{},seeBtn(s,true,thumb(s)),b)}));
   if(!list.length)$('gPick').append(el('p',{className:'hint',textContent:scores.length?'没有找到，换个词试试':'曲库是空的，先添加琴谱'}))}
 $('gQ').oninput=drawPick;$('gAdd').onclick=()=>openGroup();
 $('gCancel').onclick=async()=>{if(grNow()!==gr.was&&!await ask('歌单的改动还没有保存，要放弃吗？','放弃'))return;closeGroup()};
@@ -508,17 +529,19 @@ function spreads(){
 function play(list,name){
   list=list.filter(s=>s.pages?.length);if(!list.length)return toast('没有可以弹的页面');
   const pages=list.flatMap((s,n)=>s.pages.map((p,j)=>({s,n,j,id:p.id,img:el('img',{alt:`${s.title} 第 ${j+1} 页`,draggable:false})})));
-  const me=pl={list,name,pages,i:0};$('sheets').replaceChildren(...pages.map(p=>p.img),...inkCv);inkLoad(me);
+  const me=pl={list,name,pages,i:0};$('sheets').replaceChildren(...shade,...pages.map(p=>p.img),fold,...inkCv);inkLoad(me);
   pages.forEach(p=>store.bytes(p.id).then(b=>{if(pl===me){p.img.onload=()=>pl===me&&paint();p.img.src=URL.createObjectURL(b)}},()=>pl===me&&toast(`《${p.s.title}》第 ${p.j+1} 页打不开，请从备份恢复`)));
-  const go=(i,t,l)=>el('button',{textContent:t,ariaLabel:l,onclick:()=>{pl.i=i;zoomTo(1);show();tools(true)}});
-  $('jump').replaceChildren(...(name?list.map((s,n)=>go(pages.findIndex(p=>p.n===n),`${n+1} ${s.title}`,`跳到第 ${n+1} 首 ${s.title}`)):pages.map((_,i)=>go(i,i+1,`跳到第 ${i+1} 页`))));
-  $('jump').hidden=$('jump').children.length<2;$('play').hidden=false;$('lib').inert=true;show();tools(true);
+  const go=(i,n,t,l)=>el('button',{ariaLabel:l,onclick:()=>{pl.i=i;zoomTo(1);show();tools(true)}},el('span',{className:'n',textContent:n}),...(t?[el('span',{className:'lb',textContent:t})]:[]));
+  $('jump').replaceChildren(...(name?list.map((s,n)=>go(pages.findIndex(p=>p.n===n),n+1,s.title||'未命名',`跳到第 ${n+1} 首 ${s.title}`)):pages.map((_,i)=>go(i,i+1,'',`跳到第 ${i+1} 页`))));
+  $('jump').hidden=$('jump').children.length<2;$('play').hidden=false;$('lib').inert=true;bar('#1B1918');show();tools(true);
   if(!standalone&&pref.get('full','0')==='1')full(true);awake()}
 /* 只要 App 开着就不熄屏；有些浏览器要先点一下屏幕才允许，切走再回来要重新申请 */
 let waking=false;
-const lamp=touched=>{$('lamp').textContent=wake&&!wake.released?'屏幕常亮：已开':touched?'屏幕常亮：这里开不了':'点一下屏幕，开启常亮'};
+const wantLamp=()=>pref.get('lamp','1')==='1';
+const lamp=touched=>{const on=!!wake&&!wake.released;$('lamp').setAttribute('aria-pressed',on);lab($('lamp'),!on&&touched&&wantLamp()?'屏幕常亮：这里开不了':'屏幕常亮')};
+$('lamp').onclick=()=>{if($('lamp').getAttribute('aria-pressed')==='true'){pref.set('lamp','0');wake?.release().catch(()=>{});wake=null;lamp()}else{pref.set('lamp','1');awake(true)}};
 async function awake(touched){
-  if(document.hidden||waking||(wake&&!wake.released))return;waking=true;
+  if(!wantLamp()||document.hidden||waking||(wake&&!wake.released))return;waking=true;
   try{wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>lamp())}catch{wake=null}
   waking=false;lamp(touched===true)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)awake()});
@@ -530,18 +553,23 @@ function show(){
     m.style.width=pair?'50%':'100%';m.style.left=right?'50%':'0';m.style.objectPosition=pair?(right?'left':'right'):'center';
     if(m.src&&!c.includes(j)&&d>-3&&d<4)m.decode?.().catch(()=>{})});
   const span=(x,y)=>x===y?x+1:`${x+1}–${y+1}`;
-  $('pTitle').textContent=a.n===z.n?a.s.title:`${a.s.title} ｜ ${z.s.title}`;
+  $('pTitle').replaceChildren(a.s.title,...(a.n===z.n?[]:[el('i',{textContent:' ｜ '}),z.s.title]));
   $('num').textContent=pl.name?`第 ${span(a.n,z.n)} / ${pl.list.length} 首`+(a.n===z.n&&a.s.pages.length>1?`，${span(a.j,z.j)} / ${a.s.pages.length} 页`:''):`${span(c[0],c[c.length-1])} / ${P.length}`;
-  [...$('jump').children].forEach((b,j)=>{const on=pl.name?j>=a.n&&j<=z.n:c.includes(j);b.setAttribute('aria-pressed',on);if(on)b.scrollIntoView({block:'nearest',inline:'nearest'})});
+  [...$('jump').children].forEach((b,j)=>{const on=pl.name?j>=a.n&&j<=z.n:c.includes(j);b.setAttribute('aria-pressed',on);b.classList.toggle('next',j===(pl.name?z.n:c[c.length-1])+1);if(on)b.scrollIntoView({block:'nearest',inline:'nearest'})});
   $('pTwo').setAttribute('aria-pressed',two());const st=staffOn();$('pMusic').hidden=$('iMusic').hidden=!st;
   /* 五线谱还没有音符时，画面上一直有个大按钮；有了音符就收进工具栏，不挡着谱 */
   $('staffGo').hidden=!st||ink||!!scores.find(s=>s.id===st.s.id)?.music?.items.length;paint()}
 function turn(d){tools(false);const S=spreads(),t=S.findIndex(x=>x.includes(pl.i))+d;
   if(t>=S.length)return toast(pl.name?'歌单弹完了':'已经是最后一页');if(t<0)return toast('已经是第一页');pl.i=S[t][0];zoomTo(1);show()}
-function tools(on){clearTimeout(hideT);$('tools').hidden=!on;if(on)hideT=setTimeout(()=>$('tools').hidden=true,5000)}
+/* 工具栏打开时，谱面让到它下面，不会被盖住。正在写字或缩放时先不收，免得谱面移动 */
+function tools(on){clearTimeout(hideT);$('tools').hidden=!on;lay();const hide=()=>{if(cur||pinch||pan)hideT=setTimeout(hide,800);else tools(false)};if(on)hideT=setTimeout(hide,5000)}
+function lay(){
+  const b=$('sheets'),was=b.offsetTop,t=ink?$('inkbar').offsetHeight:$('tools').hidden?0:$('tools').offsetHeight;b.classList.toggle('in',!ink&&!$('tools').hidden);if(t===was)return;
+  b.style.top=t+'px';if(zm.z>1)zoomTo(zm.z,zm.x,zm.y+was-t);if(pl)paint()}
+const bar=c=>document.querySelector('meta[name=theme-color]').content=c;
 const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
 async function full(on){const p=document.documentElement;try{await(on?(p.requestFullscreen||p.webkitRequestFullscreen).call(p):(document.exitFullscreen||document.webkitExitFullscreen).call(document));return true}catch{return false}}
-function stop(){const back=pl?.back;inkMode(false);zoomTo(1);fingers.clear();pinch=pan=null;cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;$('lib').inert=!!gr;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false);back?.()}
+function stop(){const back=pl?.back;inkMode(false);zoomTo(1);fingers.clear();pinch=pan=null;cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;bar('#F5F2EE');$('lib').inert=!!gr;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false);back?.()}
 $('pBack').onclick=$('home').onclick=stop;$('pFull').hidden=standalone;
 $('pTwo').onclick=()=>{pref.set('two',two()?'0':'1');show();tools(true)};
 $('pFull').onclick=async()=>{const on=!fsEl();if(await full(on))pref.set('full',on?'1':'0');else toast('这里不能全屏');tools(true)};
@@ -551,11 +579,11 @@ let zm={z:1,x:0,y:0},pinch=null,pan=null,penAt=0,zoomT;const fingers=new Map();
 function zoomTo(z,x=0,y=0){
   const b=$('sheets'),w=b.offsetWidth,h=b.offsetHeight;z=Math.min(4,z);if(z<1.05)z=1;const was=zm.z;
   zm={z,x:Math.min(0,Math.max(w-w*z,x)),y:Math.min(0,Math.max(h-h*z,y))};b.style.transform=z===1?'':`translate(${zm.x}px,${zm.y}px) scale(${z})`;
-  $('pZoom').textContent=$('iZoom').textContent=z===1?'放大':'还原';
+  for(const i of['pZoom','iZoom']){lab($(i),z===1?'放大':'还原');$(i).setAttribute('aria-pressed',z>1)}
   /* 停下来以后再把笔记画清楚一点 */
   if(z!==was){clearTimeout(zoomT);zoomT=setTimeout(()=>pl&&paint(),120)}}
 /* 以画面上某一点为中心，放大到 z 倍；q 是手势开始时的样子 */
-const zoomAt=(z,cx,cy,q=zm,ox=cx,oy=cy)=>{const t=ink?$('inkbar').offsetHeight:0;z=Math.min(4,Math.max(1,z));zoomTo(z,cx-(ox-q.x)/q.z*z,cy-t-(oy-t-q.y)/q.z*z)};
+const zoomAt=(z,cx,cy,q=zm,ox=cx,oy=cy)=>{const t=$('sheets').offsetTop;z=Math.min(4,Math.max(1,z));zoomTo(z,cx-(ox-q.x)/q.z*z,cy-t-(oy-t-q.y)/q.z*z)};
 const mid=()=>{const[a,b]=[...fingers.values()];return{x:(a[0]+b[0])/2,y:(a[1]+b[1])/2,d:Math.hypot(a[0]-b[0],a[1]-b[1])}};
 $('pZoom').onclick=$('iZoom').onclick=()=>{const c=spreads().find(x=>x.includes(pl.i));if(zm.z>1)zoomTo(1);else{zoomTo(2,c.length>1?0:-$('sheets').offsetWidth/2,0);toast(touch?'用两根手指可以放大、缩小和移动':'用滚轮移动，按住 Ctrl 滚动可以缩放')}if(!ink)tools(true)};
 $('play').addEventListener('wheel',e=>{if(!pl||e.target.closest('.tools,#inkbar'))return;e.preventDefault();if(e.ctrlKey)zoomAt(zm.z*Math.exp(-e.deltaY/300),e.clientX,e.clientY);else if(zm.z>1)zoomTo(zm.z,zm.x-(e.shiftKey?e.deltaY:e.deltaX),zm.y-(e.shiftKey?0:e.deltaY))},{passive:false});
@@ -590,10 +618,12 @@ addEventListener('keydown',e=>{if(!pl||mu||$('ask').open)return;
   const d={ArrowRight:1,ArrowDown:1,PageDown:1,' ':1,Enter:1,ArrowLeft:-1,ArrowUp:-1,PageUp:-1}[e.key];
   if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button')&&!$('tools').hidden)return;
   if(d){e.preventDefault();if(!e.repeat)turn(d)}else if(e.key==='Escape')ink?inkMode(false):stop()});
-addEventListener('resize',()=>{if(!pl)return;if(ink)$('sheets').style.top=$('inkbar').offsetHeight+'px';zoomTo(1);show()});
+addEventListener('resize',()=>{if(!pl)return;zoomTo(1);lay();show()});
 
 /* ---------- 笔记 ----------
    一笔是 {t:笔或荧光笔, c:颜色, w:粗细, p:[x,y,力度,…]}，长度都以页面宽度为 1，所以横竖屏、双页都对得上 */
+const shade=[0,1].map(()=>el('i',{className:'shade'})); // 谱页背后的淡阴影
+const fold=el('i',{className:'fold'}); // 双页中间的一道淡折痕，只在左页的纸边
 const inkCv=[0,1,2].map(()=>el('canvas'));  // 左页、右页、正在写的这一笔
 const TOOLS=[['red','红笔','#d3122e'],['blue','蓝笔','#1450d2'],['black','黑笔','#111'],['mark','荧光笔','#ffd60a'],['rub','橡皮','']];
 const notes=new Map();let ink=false,cur=null,undo=[],redo=[],spots=[],raf=0,saving=Promise.resolve();
@@ -617,8 +647,9 @@ function place(m){const w=m.offsetWidth,h=m.offsetHeight,k=Math.min(w/m.naturalW
 function fitCv(c,r){const o=devicePixelRatio||1,d=Math.max(o,Math.min(o*zm.z,Math.sqrt(8e6/(r.W*r.H)))),w=Math.round(r.W*d),h=Math.round(r.H*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}else c.getContext('2d').clearRect(0,0,w,h);
   Object.assign(c.style,{left:r.x+'px',top:r.y+'px',width:r.W+'px',height:r.H+'px',display:'block'})}
 function paint(){
-  if(!pl)return;const c=spreads().find(x=>x.includes(pl.i));spots=[];inkCv.forEach(x=>x.style.display='none');
-  c.forEach((j,k)=>{const p=pl.pages[j];if(!p.img.naturalWidth)return;const r=place(p.img);spots.push({...r,p});fitCv(inkCv[k],r);const x=inkCv[k].getContext('2d');for(const s of strokesOf(p.id))drawStroke(x,s,inkCv[k].width)});
+  if(!pl)return;const c=spreads().find(x=>x.includes(pl.i));spots=[];[...inkCv,...shade,fold].forEach(x=>x.style.display='none');
+  c.forEach((j,k)=>{const p=pl.pages[j];if(!p.img.naturalWidth)return;const r=place(p.img);spots.push({...r,p});fitCv(inkCv[k],r);Object.assign(shade[k].style,{left:r.x+'px',top:r.y+'px',width:r.W+'px',height:r.H+'px',display:'block'});const x=inkCv[k].getContext('2d');for(const s of strokesOf(p.id))drawStroke(x,s,inkCv[k].width)});
+  if(spots.length>1){const r=spots[0],w=r.W*.035;Object.assign(fold.style,{left:r.x+r.W-w+'px',top:r.y+'px',width:w+'px',height:r.H+'px',display:'block'})}
   /* 空白纸还没有写字时，画面上一直有个大按钮 */
   const q=c.map(j=>pl.pages[j]).find(p=>isPaper(p.s));$('paperGo').hidden=ink||!q||!notes.has(q.id)||!!strokesOf(q.id).length;$('paperGo').classList.toggle('low',!$('staffGo').hidden);
   if(cur?.s)live();inkBar()}
@@ -629,7 +660,7 @@ function inkBar(){
   $('iClear').disabled=!spots.some(s=>strokesOf(s.p.id).length)}
 function inkMode(on){
   if(ink===on)return;if(!on){zoomTo(1);if(loose)loose=finger=false}ink=on;$('inkbar').hidden=!on;$('play').classList.toggle('ink',on);if(on)tools(false);
-  $('sheets').style.top=on?$('inkbar').offsetHeight+'px':'0';if(zm.z>1)zoomTo(zm.z,zm.x,zm.y);if(pl)show()}
+  lay();if(pl)show()}
 /* 改一页的笔记：旧的整份留着，撤销时放回去 */
 function setNote(p,after,log=true){
   const before=strokesOf(p.id);if(log){undo.push([{p,before,after}]);if(undo.length>100)undo.shift();redo=[]}
@@ -663,7 +694,7 @@ function write(){if(touch&&!finger&&pref.get('pen','0')!=='1')loose=finger=true;
 $('paperGo').onclick=write;
 /* 从编歌单进来写：写完回到编歌单，原来开着预览就回到预览 */
 function writeOn(s,from){const add=from?.add;if(from)closePeek();$('group').inert=true;play([s]);
-  pl.back=async()=>{$('group').inert=false;await saving;if(!gr)return;drawItems();if(from)openPeek(s,add)};write()}
+  pl.back=async()=>{$('group').inert=false;await saving;if(!gr)return;drawItems();if(from)openPeek(scores.find(x=>x.id===s.id)||s,add)};write()}
 $('iBold').onclick=()=>{bold=!bold;pref.set('bold',bold?'1':'0');inkBar()};
 $('iFinger').onclick=()=>{loose=false;finger=!finger;pref.set('finger',finger?'1':'0');inkBar()};
 $('iUndo').onclick=()=>swap(undo,redo,'before');$('iRedo').onclick=()=>swap(redo,undo,'after');
@@ -696,16 +727,16 @@ const snap=()=>JSON.stringify(mu.m),draftKey=()=>'music-'+mu.page;
 async function openMusic(sid,page){
   const s=scores.find(x=>x.id===sid);if(!s)return;inkMode(false);
   let m=Music.clean(s.music);
-  if(!m){try{if(!await isBlank(page))return toast('这一页不是空白五线谱，不能点音符');if(!notes.has(page))notes.set(page,await store.note(page)||[])}catch(e){return toast(why(e))}if(!pl&&!pk)return;m=Music.blank()}
+  if(!m){try{if(!await isBlank(page))return toast('这一页不是空白五线谱，不能点音符');if(!notes.has(page))notes.set(page,await store.note(page)||[])}catch(e){return toast(why(e))}if(!pl&&!gr)return;m=Music.blank()}
   else if(!notes.has(page))try{notes.set(page,await store.note(page)||[])}catch{}
   mu={sid,page,m,undo:[],redo:[],sel:null};mu.was=snap();
   let old=null;try{old=Music.clean(JSON.parse(pref.get(draftKey(),'null')))}catch{}
   if(old&&JSON.stringify(old)!==mu.was){mu.m=old;toast('接着上次还没存好的')}
-  mode='n';dur=4;mAcc='';mDot=false;$('mTitle').textContent=s.title||'未命名';$('music').hidden=false;$('play').inert=$('peek').inert=true;tools(false);
+  mode='n';dur=4;mAcc='';mDot=false;$('mTitle').textContent=s.title||'未命名';$('music').hidden=false;$('play').inert=$('peek').inert=$('group').inert=true;tools(false);
   /* 手写的草稿淡淡地垫着，照着点 */
   const g=$('mGhost').getContext('2d');g.clearRect(0,0,Music.W,Music.H);const l=strokesOf(page);l.forEach(k=>drawStroke(g,k,Music.W));$('mDraft').hidden=!l.length;ghost=true;
   muDraw();$('mBox').scrollLeft=0;$('mBox').scrollTop=$('mPaper').offsetWidth*.04}
-const closeMusic=()=>{pref.set(draftKey(),'null');mu=null;$('music').hidden=true;$('play').inert=$('peek').inert=false};
+const closeMusic=()=>{pref.set(draftKey(),'null');mu=null;$('music').hidden=true;$('play').inert=$('peek').inert=false;$('group').inert=!!pk};
 function muDraw(){Music.draw($('mCv').getContext('2d'),mu.m,{sel:mu.sel,all:true});muBar()}
 function muBar(){
   mBtns.forEach(([b,on])=>b.setAttribute('aria-pressed',on()));$('mUndo').disabled=!mu.undo.length;$('mRedo').disabled=!mu.redo.length;
@@ -784,12 +815,12 @@ function makePdf(list){
   const x=len,N=off.length;w(`xref\n0 ${N}\n0000000000 65535 f \n`);for(let i=1;i<N;i++)w(String(off[i]).padStart(10,'0')+' 00000 n \n');
   w(`trailer\n<</Size ${N}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);return new Blob(out,{type:'application/pdf'})}
 async function pdf(s,btn){
-  const t=btn.textContent;btn.disabled=true;btn.textContent='生成中…';
+  const t=(btn.querySelector('.lb')||btn).textContent;btn.disabled=true;lab(btn,'生成中…');
   try{const bs=await Promise.all(s.pages.map(async p=>new Uint8Array(await(await inked(p.id)).arrayBuffer())));
     const data=makePdf(bs),filename=(s.title||'琴谱').replace(/[\\/:*?"<>|]/g,' ')+'.pdf';
     await deliver(data,filename)}
   catch(e){toast(why(e))}
-  btn.disabled=false;btn.textContent=t}
+  btn.disabled=false;lab(btn,t)}
 
 /* ---------- zip：图片本来就压缩过，只打包、不再压缩 ---------- */
 const crcT=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^n>>>1:n>>>1;return n});

@@ -4,7 +4,7 @@
 <meta name="description" content="放在 iPad 上的琴谱库：拍照或上传 PDF，按调号筛选，演奏时点一下翻页。没有网络也能用，谱子只存在自己的设备里。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#96172c">
+<meta name="theme-color" content="#F5F2EE">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="我的琴谱">
@@ -13,21 +13,54 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="style.css">
 </head><body>
+<svg class="sprite" aria-hidden="true"><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+<symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M21 15V6"/><circle cx="18.5" cy="15.5" r="2.5"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9V3z" fill="currentColor"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24"><path d="M21.17 6.81a1 1 0 0 0-3.98-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/></symbol>
+<symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35M11 8v6M8 11h6"/></symbol>
+<symbol id="i-two" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+<symbol id="i-full" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
+<symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="5" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="19" r="1"/></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="i-staff" viewBox="0 0 24 24"><path d="M3 5h18M3 8.5h18M3 12h18M3 15.5h18M3 19h18"/></symbol>
+<symbol id="i-page" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+<symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+<symbol id="i-turn" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8h8M7 12h10M7 16h6"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+<symbol id="i-text" viewBox="0 0 24 24"><path d="M17 6.1H3M21 12.1H3M15.1 18H3"/></symbol></svg>
 <div id="lib">
-<header>
-  <div class="top"><div class="brand"><h1>我的琴谱</h1><p id="verText"></p></div>
-    <input id="q" type="search" placeholder="搜曲名、作者、歌词、标签" aria-label="搜索琴谱">
-    <label class="pick" id="bulkBox" style="background:#fff;color:#1b1312;border-color:#fff"><input type="file" id="bulk" accept="image/*,application/pdf,.pdf" multiple>批量上传</label><button class="main" id="add">添加琴谱</button><button id="menu" style="background:transparent;border-color:#fff8;color:#fff">备份</button></div>
-  <div class="keys" id="keys" role="group" aria-label="按调号筛选"></div>
+<header class="top">
+  <div class="brand"><h1>我的琴谱</h1><p id="verText"><i id="verDot" hidden></i><span class="lb"></span></p></div>
+  <label class="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="q" type="search" placeholder="搜曲名、作者、歌词、标签" aria-label="搜索琴谱"></label>
+  <label class="pick" id="bulkBox"><input type="file" id="bulk" accept="image/*,application/pdf,.pdf" multiple><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>批量上传</label><button class="main" id="add"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>添加琴谱</button><button class="line" id="menu"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg>备份</button>
 </header>
 <main>
+  <section class="panel" aria-label="按调号筛选"><div class="keyHead"><h2>按调号筛选</h2><button class="chip" id="keyAll" aria-pressed="true"></button></div>
+    <div class="keys" id="keys" role="group" aria-label="按调号筛选"></div></section>
   <div class="note" id="fresh" hidden>有新版本。<br><button class="main" id="freshGo">点一下更新</button></div>
   <div class="note" id="install" hidden></div>
   <div class="note" id="due" hidden><span id="dueText"></span><br><button class="main" id="dueGo">现在备份</button></div>
   <p class="note" id="note" role="status" hidden></p>
-  <section id="sets" hidden aria-label="歌单"><div class="setHead"><h2>歌单</h2><button id="gAdd">新建歌单</button></div><div class="sets" id="setList"></div></section>
-  <div class="bar"><p id="count">正在打开谱库…</p><span id="lamp" role="status" style="color:var(--soft);font-size:14px"></span>
-    <button id="aiAll" hidden>自动填写</button>
+  <section id="sets" hidden aria-label="歌单"><div class="setHead"><h2>歌单</h2><button class="text" id="gAdd"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>新建歌单</button></div><div class="sets" id="setList"></div></section>
+  <div class="bar"><p id="count">正在打开谱库…</p><button id="lamp" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg><span class="lb">屏幕常亮</span><span class="yes">已开</span><i class="sw"></i></button>
+    <button id="aiAll" hidden><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg><span class="lb">自动填写</span></button>
     <select id="sort" aria-label="排序"><option value="new">最近添加</option><option value="title">按曲名（拼音）</option></select></div>
   <div class="grid" id="grid"></div>
   <div class="empty" id="empty" hidden><h2>放进第一份谱子</h2>
@@ -38,63 +71,64 @@
 <section class="sheet" id="edit" hidden aria-label="编辑琴谱">
   <div class="head"><button id="eCancel">取消</button><h2 id="eHead">添加琴谱</h2><button class="main" id="eSave">保存</button></div>
   <div class="body"><div>
-      <label class="pick main"><input type="file" id="files" accept="image/*,application/pdf,.pdf" multiple>拍照、选图片或 PDF</label>
-      <p id="eMsg" style="color:var(--soft)" aria-live="polite"></p>
+      <label class="pick main"><input type="file" id="files" accept="image/*,application/pdf,.pdf" multiple><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>拍照、选图片或 PDF</label>
+      <p class="hint" id="eMsg" aria-live="polite"></p>
       <div class="pages" id="pages"></div></div>
     <div class="fields">
-      <button id="ai">识别曲名</button>
+      <button class="soft" id="ai"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg><span class="lb">识别曲名</span></button>
       <label>曲名<input id="fTitle" autocomplete="off"></label>
       <label>作曲 / 作词<input id="fComposer" autocomplete="off"></label>
       <label>调<select id="fKey"></select></label>
       <label>第一句歌词<input id="fLine" autocomplete="off"></label>
       <label>标签（用空格分开，如：敬拜 圣诞）<input id="fTags" autocomplete="off"></label>
-      <button id="eDel" hidden>删除这份琴谱</button>
+      <button class="text" id="eDel" hidden><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>删除这份琴谱</button>
     </div></div>
 </section>
 
 <section class="sheet" id="group" hidden aria-label="编辑歌单">
   <div class="head"><button id="gCancel">取消</button><h2 id="gHead">新建歌单</h2><button class="main" id="gSave">保存</button></div>
   <div class="body two">
-    <div class="fields"><label>歌单名称<input id="gName" autocomplete="off" placeholder="如：主日敬拜 1月3日"></label>
-      <h3 id="gCount"></h3><p class="hint" id="gHint">按住左边的 ≡ 拖动，或用箭头，改变顺序。</p>
+    <div class="fields pane"><label>歌单名称<input id="gName" autocomplete="off" placeholder="如：主日敬拜 1月3日"></label>
+      <div class="cntRow"><h3 id="gCount"></h3><p class="hint" id="gHint">拖动 <svg class="ic" role="img" aria-label="左边的小点"><use href="#i-grip"/></svg> 可调整顺序</p></div>
+      <p class="hint none0" id="gNone">还没有歌</p>
       <ol class="rows" id="gItems"></ol>
-      <div class="two2"><button id="gStaff">＋ 五线谱</button><button id="gPaper">＋ 空白纸</button></div>
-      <button id="gDel" hidden>删除这个歌单</button></div>
-    <div class="fields"><button class="main" id="gPins" hidden></button><p class="hint" id="gPinHint" hidden>每周都弹的歌，先在首页点它的“置顶”，这里就能一键加入。</p>
-      <label>从曲库里选歌<input id="gQ" type="search" autocomplete="off" placeholder="搜曲名、作者、歌词、标签"></label>
-      <p class="hint">点歌名先看谱，点“＋ 加入”放进歌单。</p>
+      <div class="two2"><button class="dash" id="gStaff"><svg class="ic" aria-hidden="true"><use href="#i-staff"/></svg>五线谱</button><button class="dash" id="gPaper"><svg class="ic" aria-hidden="true"><use href="#i-page"/></svg>空白纸</button></div>
+      <button class="text" id="gDel" hidden><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>删除这个歌单</button></div>
+    <div class="fields pane"><button class="main" id="gPins" hidden><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg><span class="lb"></span></button><p class="hint" id="gPinHint" hidden>每周都弹的歌，先在首页点它的“置顶”，这里就能一键加入。</p>
+      <h3 class="cap">从曲库里选歌</h3><label class="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="gQ" type="search" autocomplete="off" placeholder="搜曲名、作者、歌词、标签" aria-label="从曲库里选歌"></label>
+      <p class="hint">点歌名先看谱，点「＋ 加入」放进歌单。</p>
       <ul class="rows" id="gPick"></ul></div></div>
 </section>
 
 <section class="sheet" id="peek" hidden aria-label="预览琴谱">
-  <div class="head"><button id="kBack">返回</button><h2 id="kTitle"></h2><button id="kMusic" class="note8" hidden>♪ 点音符</button><button id="kWrite" class="note8" hidden>✎ 写字</button><button class="main" id="kAdd">加入歌单</button></div>
+  <div class="head"><button id="kBack"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>返回</button><h2 id="kTitle"></h2><button id="kMusic" class="note8" hidden><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>点音符</button><button id="kWrite" class="note8" hidden><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>写字</button><button id="kName" class="soft" hidden><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg>改名字</button><button class="main" id="kAdd">加入歌单</button></div>
   <p class="hint" id="kInfo"></p><div id="kPages"></div>
 </section>
 
 <section class="sheet" id="crop" hidden aria-label="调整页面">
   <div class="head"><button id="cCancel">取消</button><h2>拖动四角对准纸边</h2>
-    <button id="cRot">旋转</button><button id="cFull">整张照片</button><button id="cWhite" aria-pressed="true">底色变白：开</button><button class="main" id="cOk">完成</button></div>
+    <button id="cRot"><svg class="ic" aria-hidden="true"><use href="#i-turn"/></svg>旋转</button><button id="cFull">整张照片</button><button id="cWhite" aria-pressed="true">底色变白：开</button><button class="main" id="cOk">完成</button></div>
   <div class="stage" id="stage"><canvas id="cv"></canvas><svg id="sv"></svg></div>
 </section>
 
 <section id="play" hidden aria-label="演奏">
   <div id="sheets"></div>
-  <button id="home" aria-label="返回琴谱首页">‹</button>
-  <button id="staffGo" class="main" hidden>♪ 点音符</button>
-  <button id="paperGo" class="main" hidden>✎ 写字</button>
-  <div class="tools" id="tools"><button id="pBack">返回</button><h2 id="pTitle"></h2>
-    <button id="pMusic" class="main" hidden>♪ 点音符</button><button id="pInk">写笔记</button><button id="pZoom">放大</button><button id="pTwo">横屏双页</button><button id="pFull">全屏</button><button id="pPdf">下载 PDF</button><div id="jump"></div></div>
+  <button id="home" aria-label="返回琴谱首页"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
+  <button id="staffGo" class="main" hidden><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>点音符</button>
+  <button id="paperGo" class="main" hidden><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>写字</button>
+  <div class="tools" id="tools"><button id="pBack"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>返回</button><h2 id="pTitle"></h2>
+    <button id="pMusic" class="main" hidden><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>点音符</button><button id="pInk"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>写笔记</button><button id="pZoom"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg><span class="lb">放大</span></button><button id="pTwo"><svg class="ic" aria-hidden="true"><use href="#i-two"/></svg>横屏双页</button><button id="pFull"><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg>全屏</button><button id="pPdf"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span class="lb">下载 PDF</span></button><div id="jump"></div></div>
   <div id="inkbar" role="toolbar" aria-label="笔记工具" hidden>
-    <button class="main" id="iDone">完成</button><button id="iMusic" class="note8" hidden>♪ 点音符</button>
+    <button class="main" id="iDone">完成</button><button id="iMusic" class="note8" hidden><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>点音符</button>
     <span id="iTools"></span>
     <button id="iBold" aria-label="粗细">细</button>
-    <button id="iUndo" aria-label="撤销">↶</button><button id="iRedo" aria-label="重做">↷</button>
-    <button id="iZoom">放大</button><button id="iClear">清空本页</button><button id="iFinger" aria-pressed="false">手指也能写</button>
-    <button id="iPrev" aria-label="上一页">‹</button><button id="iNext" aria-label="下一页">›</button></div>
+    <button id="iUndo" aria-label="撤销"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button><button id="iRedo" aria-label="重做"><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button>
+    <button id="iZoom"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg><span class="lb">放大</span></button><button id="iClear">清空本页</button><button id="iFinger" aria-pressed="false">手指也能写</button>
+    <button id="iPrev" aria-label="上一页"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button><button id="iNext" aria-label="下一页"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button></div>
   <div id="num"></div>
 </section>
 <section id="music" hidden aria-label="点音符">
-  <div class="mRow"><button id="mBack">返回</button><h2 id="mTitle"></h2><button id="mUndo" aria-label="撤销">↶</button><button id="mRedo" aria-label="重做">↷</button><button id="mDraft">手写草稿</button><button id="mWide">放大</button><button class="main" id="mOk">完成</button></div>
+  <div class="mRow"><button id="mBack"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>返回</button><h2 id="mTitle"></h2><button id="mUndo" aria-label="撤销"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button><button id="mRedo" aria-label="重做"><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button><button id="mDraft">手写草稿</button><button id="mWide">放大</button><button class="main" id="mOk">完成</button></div>
   <div class="mRow"><select id="mStyle" aria-label="谱式"><option value="treble">高音谱</option><option value="bass">低音谱</option><option value="piano">钢琴大谱表</option></select><select id="mKey" aria-label="调号"></select><select id="mTime" aria-label="拍号"><option>4/4</option><option>3/4</option><option>2/4</option><option>2/2</option><option>6/8</option><option>9/8</option><option>12/8</option><option value="">无拍号</option></select><span id="mMore"></span><select id="nKey" aria-label="转到哪个调" hidden></select></div>
   <div class="mRow" id="mDur"></div>
   <p id="mHint"></p>
@@ -108,14 +142,16 @@
 
 <dialog id="news"><h2>更新完成</h2><p id="newsVer"></p><h3>这次更新的内容</h3><ul id="newsList"></ul><div><button class="main" id="newsOk">好</button></div></dialog>
 
-<dialog id="where"><h2>放在哪两首中间？</h2><div class="list" id="wList"></div><div><button id="wClose">取消</button></div></dialog>
+<dialog id="where"><h2 id="wTitle" tabindex="-1" autofocus></h2><label class="field">名字（不填会自动取名）<input id="wName" autocomplete="off" maxlength="80" placeholder="如：转调 G → A"></label><p class="hint" id="wHint">放在哪两首中间？点一下就放进去。</p><div class="list" id="wList"></div><div><button id="wClose">取消</button></div></dialog>
+
+<dialog id="rename"><form id="rnForm"><h2>改名字</h2><input id="rnIn" autocomplete="off" maxlength="80" aria-label="名字"><div><button type="button" id="rnNo">取消</button><button class="main">好</button></div></form></dialog>
 
 <dialog id="word"><form id="wordForm"><p>和弦名或文字，如 G7、Am、渐慢</p><input id="wordIn" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="60" aria-label="和弦名或文字"><div><button type="button" id="wordNo">取消</button><button class="main">好</button></div></form></dialog>
 
 <dialog id="more"><h2>备份与恢复</h2><div class="list">
-  <button class="main" id="bSave">备份全部琴谱</button>
-  <label class="pick"><input type="file" id="bLoad" accept=".zip,application/zip">从备份文件恢复</label>
-  <button id="verCheck" hidden>检查更新</button><p id="verMsg" role="status"></p>
+  <button class="main" id="bSave"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>备份全部琴谱</button>
+  <label class="pick"><input type="file" id="bLoad" accept=".zip,application/zip"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>从备份文件恢复</label>
+  <button id="verCheck" hidden><svg class="ic" aria-hidden="true"><use href="#i-turn"/></svg>检查更新</button><p id="verMsg" role="status"></p>
   <button id="bClose">关闭</button></div>
   <small id="bInfo"></small><small id="ver"></small>
   <small>琴谱只存在这台设备里。删掉主屏幕图标或设备损坏时会一起消失，所以请把备份文件存到 Google Drive 之类的地方。</small></dialog>
