@@ -13,7 +13,7 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.3';
+const APP='1.4';
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -83,6 +83,11 @@ function find(all,text){
   if(hit.length||!q.length||!window.pinyinPro)return{list:hit,alike:false};
   const like=(t,w)=>t.includes(w)||(/^\p{Script=Han}{2,}$/u.test(w)?sound(t).includes(sound(w)):/^[a-z]{4,}$/.test(w)&&sound(t).replace(/ /g,'').includes(w));
   const list=all.filter(s=>{const f=facts(s);return q.every(w=>f.some(t=>like(t,w)))});return{list,alike:!!list.length}}
+/* 置顶：曲目上的 pin 记下置顶的时间，先置顶的排前面；没有 pin 就是没置顶 */
+const pinned=()=>scores.filter(s=>s.pin).sort((a,b)=>a.pin-b.pin);
+async function togglePin(id){
+  const cur=scores.find(s=>s.id===id);if(!cur)return;const{pin,...rest}=cur;
+  try{await store.save(id,pin?rest:{...rest,pin:Date.now()});toast(pin?`《${cur.title}》已取消置顶`:`《${cur.title}》已置顶，编歌单时可以一键加入`)}catch(e){toast(why(e))}}
 const coverImg=i=>{const m=el('img',{alt:''});store.cover(i).then(u=>m.src=u,()=>{});return m};
 function draw(){
   due();drawSets();
@@ -90,6 +95,7 @@ function draw(){
   keyBtns.forEach((b,p)=>{const n=scores.filter(s=>pc(s.key)===p).length;b.lastChild.textContent=n?n+' 首':'';b.setAttribute('aria-pressed',keyOn===p)});
   const{list,alike}=find(scores.filter(s=>keyOn<0||pc(s.key)===keyOn),$('q').value);
   list.sort($('sort').value==='title'?(a,b)=>zh.compare(a.title||'',b.title||''):(a,b)=>(b.created||0)-(a.created||0));
+  list.sort((a,b)=>(a.pin||Infinity)===(b.pin||Infinity)?0:(a.pin||Infinity)-(b.pin||Infinity));
   $('count').textContent=!scores.length?'谱库是空的':list.length===scores.length?`共 ${scores.length} 首`:list.length?(alike?`没有完全一样的，找到 ${list.length} 首读音相同的`:`找到 ${list.length} 首`):'没有符合的谱子，换个词或再点一下琴键取消筛选';
   $('empty').hidden=scores.length>0;
   $('grid').replaceChildren(...list.map(s=>{
@@ -98,9 +104,10 @@ function draw(){
       el('h3',{textContent:s.title||'未命名'}),
       el('p',{textContent:[nice(s.key),`${s.pages?.length||0} 页`,s.composer].filter(Boolean).join('，')}));
     open.onclick=()=>play([s]);
-    const e=el('button',{textContent:'编辑'}),p=el('button',{textContent:'PDF'});
+    const e=el('button',{textContent:'编辑'}),p=el('button',{textContent:'PDF'}),t=el('button',{className:'pin',textContent:'置顶',onclick:()=>togglePin(s.id)});
+    t.setAttribute('aria-pressed',!!s.pin);t.setAttribute('aria-label','置顶：'+s.title);
     e.onclick=()=>openEdit(s);p.onclick=()=>pdf(s,p);p.setAttribute('aria-label','下载 PDF：'+s.title);
-    return el('article',{className:'card'},open,el('div',{className:'row'},e,p))}));
+    return el('article',{className:'card'},open,el('div',{className:'row'},t,e,p))}));
 }
 
 /* ---------- 图像处理 ---------- */
@@ -257,7 +264,7 @@ async function saveScore(D,meta,say){
   if(!cover||D.old.coverOf!==f.id){const c=await loadCanvas(f.out||await store.bytes(f.id),0,1600),k=420/c.width,t=newCanvas(420,c.height*k),x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,t.width,t.height);
     cover=await store.put(await blobOf(t,.8));if(D.old?.cover)D.removed.push(D.old.cover)}
   D.id=D.id||store.newId();const old=scores.find(s=>s.id===D.id)||D.old;
-  await store.save(D.id,{...meta,...(old?.read?{read:true}:{}),cover,coverOf:f.id,created:D.old?.created||Date.now(),pages:D.pages.map(({id,w,h})=>({id,w,h}))});
+  await store.save(D.id,{...meta,...(old?.read?{read:true}:{}),...(old?.pin?{pin:old.pin}:{}),cover,coverOf:f.id,created:D.old?.created||Date.now(),pages:D.pages.map(({id,w,h})=>({id,w,h}))});
   for(const i of D.removed)store.drop(i).catch(()=>{})}
 /* ---------- 认曲名：文字识别在本机进行，图片不会传出去 ---------- */
 let ocrP=null,ocrT;
@@ -334,7 +341,14 @@ function openGroup(g){
 const closeGroup=()=>{gr=null;$('group').hidden=true;$('lib').inert=false};
 const label=s=>el('span',{className:'t'},s.title||'未命名',el('small',{textContent:[nice(s.key),`${s.pages.length} 页`,s.composer].filter(Boolean).join('，')}));
 function moveItem(a,b){const[x]=gr.items.splice(a,1);gr.items.splice(b,0,x)}
+/* 一键加入置顶的歌：已经在歌单里的不会重复放 */
+const pinsLeft=()=>pinned().filter(s=>!gr.items.includes(s.id));
+function drawPins(){
+  const n=pinned().length,k=pinsLeft().length;$('gPins').hidden=!n;$('gPinHint').hidden=!!n;
+  $('gPins').disabled=!k;$('gPins').textContent=!k?`置顶的 ${n} 首都已放入`:k<n?`加入其余 ${k} 首置顶的歌`:`加入置顶的 ${n} 首歌`}
+$('gPins').onclick=()=>{const l=pinsLeft();if(!l.length)return;gr.items.push(...l.map(s=>s.id));drawItems();drawPick();toast(`已加入 ${l.length} 首置顶的歌`)};
 function drawItems(){
+  drawPins();
   $('gCount').textContent=gr.items.length?`共 ${gr.items.length} 首`:'还没有歌';$('gHint').hidden=gr.items.length<2;
   $('gItems').replaceChildren(...gr.items.map((id,i)=>{const s=scores.find(x=>x.id===id),name=s.title||'未命名';
     const b=(t,l,f,off)=>{const x=el('button',{textContent:t,disabled:!!off,onclick:f});x.setAttribute('aria-label',l+'：'+name);return x};
@@ -622,7 +636,7 @@ async function restore(file){
       if(scores.some(x=>x.id===s.id)){skip++;continue}
       try{const load=async id=>store.put(new Blob([await get(d.files[id])],{type:'image/jpeg'}),id);
         for(const p of s.pages)await load(p.id);let cover=null;if(s.cover)try{cover=await load(s.cover)}catch(e){if(isFull(e))throw e}
-        await store.save(str(s.id)||store.newId(),{title:str(s.title),composer:str(s.composer),key:str(s.key),line:str(s.line),tags:str(s.tags),cover,coverOf:cover?s.coverOf:null,created:+s.created||Date.now(),...(s.read?{read:true}:{}),pages:s.pages.map(({id,w,h})=>({id,w,h}))},0);done++}
+        await store.save(str(s.id)||store.newId(),{title:str(s.title),composer:str(s.composer),key:str(s.key),line:str(s.line),tags:str(s.tags),cover,coverOf:cover?s.coverOf:null,created:+s.created||Date.now(),...(s.read?{read:true}:{}),...(+s.pin>0?{pin:+s.pin}:{}),pages:s.pages.map(({id,w,h})=>({id,w,h}))},0);done++}
       catch(e){bad.push(`《${str(s.title)}》`);if(isFull(e)){tell(why(e));break}}}
     /* 笔记只补到没有笔记记录的页，不盖掉现在的 */
     let nn=0;const mine=new Set(scores.flatMap(s=>s.pages.map(p=>p.id))),fine=s=>s&&typeof s.c==='string'&&s.w>0&&Array.isArray(s.p)&&s.p.length>2&&s.p.length%3===0&&s.p.every(Number.isFinite);

@@ -1,5 +1,5 @@
 /* 把整个 App 存在设备里，没有网络也能打开。改了任何文件都要把 VERSION 加一。 */
-const VERSION = 'scores-v4';
+const VERSION = 'scores-v5';
 const FILES = [
   './', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png',
   'vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js',

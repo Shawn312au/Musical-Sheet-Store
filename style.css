@@ -39,6 +39,7 @@ main{padding:20px max(16px,3vw) 60px}
 .card p{margin:2px 0 0;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
 .card .row{display:flex;gap:8px;margin-top:auto}
 .card .row button{flex:1;padding:0 6px;font-size:15px}
+.card .pin[aria-pressed=true]{background:var(--act);border-color:var(--act);color:var(--on);font-weight:600}
 .empty{max-width:560px;margin:5vh auto;text-align:center}
 .empty h2{font-size:32px;margin-bottom:12px}
 .empty p{color:var(--soft);margin:0 0 20px}
