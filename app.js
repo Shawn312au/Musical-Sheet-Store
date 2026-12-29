@@ -13,9 +13,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.12';
+const APP='1.13';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['编歌单时可以加“空白纸”，用来写和弦','更新后自动重新打开，并弹出版本号和更新内容','“检查更新”搬到右上角的“备份”里'];
+const NEWS=['App 会自动检查更新，不用自己去点','首页版本号旁边，会写出检查的结果','有新版本时，回到首页就会弹出视窗问要不要更新'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -54,25 +54,40 @@ async function boot(){
   catch(e){$('count').textContent='';tell('打不开谱库。请关掉重新打开；如果是无痕浏览，请换成普通窗口。');return}
   navigator.storage?.persist?.().catch(()=>{});
   news();loadScript('vendor/pinyin-pro/pinyin-pro.js').then(()=>$('q').value&&draw(),()=>{});
-  if('serviceWorker'in navigator){const had=!!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)$('fresh').hidden=false});
-    const reg=await navigator.serviceWorker.register('sw.js').catch(()=>null);let last=Date.now();$('verCheck').hidden=!reg;
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>3e5){last=Date.now();reg?.update().catch(()=>{})}})}}
+  autoUpdate()}
 /* ---------- 版本号与更新 ---------- */
-$('ver').textContent=$('verText').textContent='版本 v'+APP;
+$('ver').textContent='版本 v'+APP;
+const verState=t=>$('verText').textContent='版本 v'+APP+(t?' · '+t:'');verState('');
 /* 更新后第一次打开，弹出版本号和这一版的内容；新装的不弹 */
 function news(){if(pref.get('seen','')===APP)return;pref.set('seen',APP);if(!scores.length)return;
   $('newsVer').textContent='现在是 v'+APP;$('newsList').replaceChildren(...NEWS.map(textContent=>el('li',{textContent})));$('news').showModal()}
 $('newsOk').onclick=()=>$('news').close();
 /* 网页 App 不能真的关掉自己，重新载入的效果一样 */
 function update(){if(bulking||packing||reading)return toast('正在处理谱子，请等做完再更新');$('updating').hidden=false;setTimeout(()=>location.reload(),900)}
+/* 自动检查：打开时、回到 App 时、连上网络时、开着时每 30 分钟。had：这个画面是不是由已存好的 App 打开的（第一次安装不算更新） */
+let had=false,fresh=false,asked=false,checking=null,lastCheck=0;
+const within=(p,ms)=>Promise.race([p,new Promise((_,j)=>setTimeout(j,ms))]);
+const found=()=>{fresh=true;$('fresh').hidden=false;verState('有新版本')};
+const activated=w=>new Promise((r,j)=>{const f=()=>{if(w.state==='activated')r();if(w.state==='redundant')j()};w.addEventListener('statechange',f);f()});
+const check=()=>checking||=(async()=>{lastCheck=Date.now();if(!fresh)verState('正在检查更新…');
+  try{const reg=await navigator.serviceWorker.getRegistration();if(!reg)throw 0;await within(reg.update(),2e4);const w=reg.installing||reg.waiting;
+    if(w&&had){if(!fresh)verState('正在下载新版本…');await within(activated(w),18e4);found()}
+    if(!fresh)verState('已是最新版本');return true}
+  catch{if(!fresh)verState(navigator.onLine?'这次没有检查成功':'没有网络，联网后会自动检查');return false}
+  finally{checking=null}})();
+/* 只在首页、没有在忙的时候问；点了“以后再说”，这次打开就不再问，首页仍留着更新按钮 */
+const idle=()=>!document.hidden&&!$('lib').inert&&!bulking&&!packing&&!reading&&!document.querySelector('dialog[open]')&&!/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
+async function offer(){asked=true;if(await ask('有新版本，已经下载好了。谱子、歌单和笔记都不会变。','现在更新','以后再说'))update()}
+async function autoUpdate(){
+  if(!('serviceWorker'in navigator))return;had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)found();had=true});
+  if(!await navigator.serviceWorker.register('sw.js').catch(()=>null))return;$('verCheck').hidden=false;check();
+  const again=ms=>{if(!document.hidden&&Date.now()-lastCheck>ms)check()};
+  document.addEventListener('visibilitychange',()=>again(6e4));addEventListener('online',()=>again(0));
+  setInterval(()=>{again(18e5);if(fresh&&!asked&&idle())offer()},1500)}
 $('verCheck').onclick=async()=>{
-  const say=t=>$('verMsg').textContent=t;$('verCheck').disabled=true;say('正在检查…');
-  try{const reg=await navigator.serviceWorker.getRegistration();if(!reg)throw 0;await reg.update();const w=reg.installing||reg.waiting;
-    if(w){say('正在下载新版本，请不要关掉…');const ok=await new Promise(r=>{const f=()=>{if(w.state==='activated')r(true);if(w.state==='redundant')r(false)};w.addEventListener('statechange',f);f()});if(!ok)throw 0;$('fresh').hidden=false}
-    if($('fresh').hidden)say('已经是最新版本。');else{say('');$('more').close();if(await ask('新版本准备好了。','现在更新'))update()}}
-  catch{say('没有检查成功，请连上网络再试一次。')}
-  $('verCheck').disabled=false};
+  const say=t=>$('verMsg').textContent=t;$('verCheck').disabled=true;say('正在检查，请不要关掉…');const ok=await check();$('verCheck').disabled=false;
+  if(fresh){say('');if($('more').open){$('more').close();offer()}}else say(ok?'已经是最新版本。':'没有检查成功，请连上网络再试一次。')};
 $('freshGo').onclick=update;
 
 /* ---------- 谱库 ---------- */
