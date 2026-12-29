@@ -3,7 +3,10 @@
    v:2 是细致的印刷样式；v:1 是 1.16 以前的大音符样式，留给已经做好的谱，免得手写的笔记对不上谱线。两种的格子完全一样。
    一页有 8 行谱，位置用格子记：s 第几行，c 第几格（0–36），p 音高（最上面一线是 0，往下每半格加 1）。
    谱面：{style:'treble|bass|piano', key:升降号数（升为正、降为负）, time:'4/4', items:[…]}
-   items：音符 {k:'n',s,c,p,d,dot,a,t}、休止 {k:'r',s,c,d,dot}、小节线 {k:'bar',y,c,end}、转调 {k:'key',y,c,v}、文字 {k:'txt',s,c,t}；y 是第几组谱 */
+   items：音符 {k:'n',s,c,p,d,dot,a,t}、休止 {k:'r',s,c,d,dot}、小节线 {k:'bar',y,c,end,dbl}、中途转调 {k:'key',y,c,v}、文字 {k:'txt',s,c,t}、歌词 {k:'lyr',s,c,t}（“中文/English”分两行）；y 是第几组谱
+   g：谱号后面多留一点空，1.17 做的谱没有，位置不动，手写的笔记才对得上
+   o 是在格子里左右微调（-0.5–0.5 格），导入的谱用来排得匀称
+   head：页顶的 {t 标题, m 副标题, l 左边, r 右边}，导入的谱才有 */
 window.Music=(()=>{
 const W=1626,H=2300,L=110,R=W-110,ROW=255,N=36,ROWS=8,INK='#111',TAU=Math.PI*2;
 /* 当前这张谱的样式：F 细致，SP 线距，LW 线宽。两种样式每行谱的中线在同一高度 */
@@ -11,8 +14,9 @@ let F=false,SP=22,TOP=221.5,LW=3;const use=m=>{F=m.v===2;SP=F?14:22;TOP=F?237.5:
 const top=s=>TOP+s*ROW,per=m=>m.style==='piano'?2:1,sys=(m,s)=>s/per(m)|0,bass=(m,s)=>m.style==='bass'||m.style==='piano'&&s%2===1;
 const keyAt=(m,y,c=0)=>{let v=m.key;m.items.filter(i=>i.k==='key'&&(i.y<y||i.y===y&&i.c<c)).sort((a,b)=>a.y-b.y||a.c-b.c).forEach(i=>v=i.v);return v};
 /* 放在第 0 格的转调，直接当作这一行开头的调号 */
-const start=(m,y)=>L+SP*(4.2+Math.abs(keyAt(m,y,1))+(y===0&&m.time?2.5:0));
+const start=(m,y)=>L+SP*((F&&m.g?5:4.2)+Math.abs(keyAt(m,y,1))+(y===0&&m.time?2.5:0));
 const colX=(m,y,c)=>{const a=start(m,y);return a+(R-a)*c/N};
+const at=(m,y,i)=>colX(m,y,i.c+(i.o||0));
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 function hit(m,px,py){use(m);const s=clamp(Math.round((py-TOP-SP*2)/ROW),0,ROWS-1),y=sys(m,s),a=start(m,y);
   return{s,y,c:clamp(Math.round((px-a)/(R-a)*N),0,N),p:clamp(Math.round((py-top(s))/(SP/2)),-7,15)}}
@@ -48,7 +52,7 @@ function brace(x,a,y0,y1){const m=(y0+y1)/2,h=y1-y0;for(const k of[1,-1]){const 
 
 /* ---------- 一行谱里的先后与连尾 ---------- */
 const beats=e=>4/e.d*(e.dot?1.5:1);
-function eventsOf(m,s){const g=new Map();for(const i of m.items)if((i.k==='n'||i.k==='r')&&i.s===s){if(!g.has(i.c))g.set(i.c,{s,c:i.c,d:i.d,dot:i.dot,notes:[]});const e=g.get(i.c);i.k==='n'?e.notes.push(i):e.rest=i}
+function eventsOf(m,s){const g=new Map();for(const i of m.items)if((i.k==='n'||i.k==='r')&&i.s===s){if(!g.has(i.c))g.set(i.c,{s,c:i.c,o:i.o,d:i.d,dot:i.dot,notes:[]});const e=g.get(i.c);i.k==='n'?e.notes.push(i):e.rest=i}
   const l=[...g.values()].sort((a,b)=>a.c-b.c);l.forEach(e=>e.notes.sort((a,b)=>a.p-b.p));return l}
 function beamsOf(m,s,ev){const y=sys(m,s),bars=m.items.filter(i=>i.k==='bar'&&i.y===y).map(i=>i.c).sort((a,b)=>a-b),[n,b]=(m.time||'4/4').split('/').map(Number),unit=b===8&&n%3===0?1.5:1,out=[];let t=0,g=null,beat=-1,k=0;
   for(const e of ev){while(k<bars.length&&bars[k]<=e.c){k++;t=0;g=null}
@@ -59,15 +63,21 @@ function beamsOf(m,s,ev){const y=sys(m,s),bars=m.items.filter(i=>i.k==='bar'&&i.
 
 /* 每行开头的小节号：数前面几行有音符的小节，开头不满一小节的弱起不算 */
 function barNo(m,y){
-  const P=per(m),[n,d]=(m.time||'').split('/').map(Number);let no=1;
+  const P=per(m),[n,d]=(m.time||'').split('/').map(Number);let no=1,left=0;const full=n?n*4/d:0;
   for(let r=0;r<y;r++){const bars=[-1,...m.items.filter(i=>i.k==='bar'&&i.y===r).map(i=>i.c).sort((a,b)=>a-b),N+1];
     for(let j=0;j<bars.length-1;j++){let most=0;for(let s=r*P;s<r*P+P;s++)most=Math.max(most,eventsOf(m,s).filter(e=>e.c>bars[j]&&e.c<bars[j+1]).reduce((a,e)=>a+beats(e),0));
-      if(most&&!(r===0&&j===0&&n&&bars.length>2&&most<n*4/d-1e-6))no++}}
+      if(!most||r===0&&j===0&&bars.length>2&&most<full-1e-6)continue;
+      /* 段落结尾和下一段的弱起合起来才是一小节 */
+      if(left&&left+most<=full+1e-6){left=0;continue}
+      no++;left=most<full-1e-6?most:0}}
   return no}
+/* 反复记号之类的，放在和弦上面，不加框 */
+const SIGN=/^(D\.\s?[SC]\..*|to (chorus|verse|bridge|coda|intro).*|fine|𝄋|segno)$/i;
+function segno(x,a,y){brush(x,a,y,[[.55,-.75,.12],[.1,-1.05,.2],[-.45,-.75,.3],[-.2,-.25,.36],[.25,.2,.36],[.45,.7,.3],[-.1,1.05,.2],[-.55,.75,.12]].map(p=>p.map(v=>v*14/SP)));line(x,a-10,y+14,a+10,y-14,1.8);for(const k of[1,-1])ball(x,a+k*9.5,y+k*1.5,2.2/SP)}
 const CHORD=/^[A-G][b#♭♯]?(maj|min|dim|aug|sus|add|omit|[mM°ø+\-\d()b#♭♯])*(\/[A-G][b#♭♯]?)?$/,PART=/^((pre-?|post-?)?(intro|verse|chorus|bridge|tag|outro|ending|interlude|solo|coda|instrumental)|前奏|主歌|副歌|桥段|橋段|间奏|間奏|尾奏|过门|過門)\s*\d*$/i,SANS='-apple-system,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif';
 /* 和弦名：降号和升号缩小抬高，如 B♭/D */
 function chord(x,t,a,y){const main=`25px ${SANS}`;x.font=main;
-  t.replace(/([A-G])([b#♭♯])/g,'$1\n$2\n').split('\n').forEach((p,i)=>{if(i%2){x.save();x.translate(a+6.5,y-13);x.scale(.62,.62);acc(x,0,0,/[b♭]/.test(p)?'b':'#');x.restore();a+=12}else{x.fillText(p,a,y);a+=x.measureText(p).width}});return a}
+  t.replace(/([A-G])([b#♭♯])/g,'$1\n$2\n').split('\n').forEach((p,i)=>{if(i%2){x.save();x.translate(a+6.5,y-11);x.scale(.62,.62);acc(x,0,0,/[b♭]/.test(p)?'b':'#');x.restore();a+=12}else{x.fillText(p,a,y);a+=x.measureText(p).width}});return a}
 function boxed(x,t,a,y,px){x.font=`${px}px ${SANS}`;const w=x.measureText(t).width+px*.7,h=px*1.4;x.lineWidth=1.5;x.strokeRect(a,y-h,w,h);x.textAlign='center';x.textBaseline='middle';x.fillText(t,a+w/2,y-h*.47);x.textAlign='left';x.textBaseline='alphabetic'}
 
 function draw(x,m,{sel=null,all=false}={}){
@@ -79,11 +89,11 @@ function draw(x,m,{sel=null,all=false}={}){
     for(let s=a;s<=b;s++){const low=bass(m,s),k=keyAt(m,y,1);low?bassClef(x,L+1.9*SP,top(s)+SP):treble(x,L+1.9*SP,top(s)+3*SP);if(k)keySig(x,L+4.1*SP,s,k,0,low);
       if(y===0&&m.time){const[n,d]=m.time.split('/'),tx=L+SP*(4.9+Math.abs(k));x.font=`bold ${SP*2.75}px "Times New Roman",Times,serif`;x.textAlign='center';x.textBaseline='alphabetic';x.fillText(n,tx,top(s)+SP*1.93);x.fillText(d,tx,top(s)+SP*3.93)}}}
   for(const i of m.items){
-    if(i.k==='bar'){paint(i);const X=Math.min(R-LW/2,colX(m,i.y,i.c)),a=top(i.y*P)-LW/2,b=top(i.y*P+P-1)+4*SP+LW/2;if(i.end){const g=F?.55:1;line(x,X-15*g,a,X-15*g,b,LW);line(x,X-4*g,a,X-4*g,b,10*g)}else line(x,X,a,X,b,LW)}
+    if(i.k==='bar'){paint(i);const X=Math.min(R-LW/2,at(m,i.y,i)),a=top(i.y*P)-LW/2,b=top(i.y*P+P-1)+4*SP+LW/2;if(i.dbl)line(x,X-7,a,X-7,b,LW);if(i.end){const g=F?.55:1;line(x,X-15*g,a,X-15*g,b,LW);line(x,X-4*g,a,X-4*g,b,10*g)}else line(x,X,a,X,b,LW)}
     if(i.k==='key'&&i.c){paint(i);const old=keyAt(m,i.y,i.c);for(let s=i.y*P;s<(i.y+1)*P;s++)keySig(x,colX(m,i.y,i.c),s,i.v,old,bass(m,s))}}
-  const hi=[];
+  const hi=[],lows=Array(ROWS).fill(0);
   for(let s=0;s<ROWS;s++){const ev=eventsOf(m,s),y=sys(m,s),Y=p=>top(s)+p*SP/2,groups=beamsOf(m,s,ev);
-    for(const e of ev){e.x=colX(m,y,e.c);if(!e.notes.length)continue;const a=e.notes[0].p,b=e.notes[e.notes.length-1].p;e.up=b-4>4-a}
+    for(const e of ev){e.x=at(m,y,e);if(!e.notes.length)continue;const a=e.notes[0].p,b=e.notes[e.notes.length-1].p;e.up=b-4>4-a}
     for(const g of groups){const a=Math.min(...g.map(e=>e.notes[0].p)),b=Math.max(...g.map(e=>e.notes[e.notes.length-1].p)),up=b-4>4-a;g.forEach(e=>{e.up=up;e.beam=g})}
     for(const e of ev){if(!e.notes.length)continue;const a=e.notes[0].p,b=e.notes[e.notes.length-1].p,len=e.d===16&&!e.beam?8.4:7;
       e.sx=e.x+(e.up?.6:-.6)*SP;e.from=Y(e.up?b:a)+(e.up?-.18:.18)*SP;e.end=e.up?Math.min(Y(a-len),Y(4)):Math.max(Y(b+len),Y(4))}
@@ -105,31 +115,70 @@ function draw(x,m,{sel=null,all=false}={}){
       for(const i of e.notes){paint(i);const X=e.x+sh.get(i);head(x,X,Y(i.p),e.d);
         if(i.a){let k=0;while(cols[k]!==undefined&&i.p-cols[k]<6)k++;cols[k]=i.p;acc(x,e.x+lo-(1.4+k*1.1)*SP,Y(i.p),i.a)}
         if(e.dot){let p=i.p%2?i.p:i.p-1;if(!dots.has(p)){dots.add(p);ball(x,e.x+ro+1.2*SP,Y(p),.19)}}}
-      hi.push([s,e.c,Math.min(Y(e.notes[0].p)-SP*.6,e.d>1?e.end:1e9)]);
+      lows[s]=Math.max(lows[s],Y(e.notes[e.notes.length-1].p)+.6*SP,e.d>1&&!e.up?e.end:0);hi.push([s,e.c,Math.min(Y(e.notes[0].p)-SP*.6,e.d>1?e.end:1e9)]);
       if(e.notes.some(i=>i.t)){paint();const nx=ev[n+1],k=e.up?1:-1,same=nx&&e.notes.filter(i=>nx.notes.some(j=>j.p===i.p));
         if(same?.length)for(const[q,i]of same.entries()){const kk=same.length>1?(q<same.length/2?-1:1):k;arc(x,e.x+.45*SP,nx.x-.45*SP,Y(i.p)+kk*.75*SP,kk,.55)}
         else{const p=e.notes[e.up?e.notes.length-1:0].p,q=nx?.notes.length?nx.notes[e.up?nx.notes.length-1:0].p:p,b=nx?.notes.length?nx.x:Math.min(R,e.x+4*SP);arc(x,e.x+.2*SP,b-.2*SP,k>0?Math.max(Y(p),Y(q))+.85*SP:Math.min(Y(p),Y(q))-.85*SP,k)}}}}
   if(F){
     /* 同一行的和弦排在同一高度，段落名加框放在上面，太靠近时往右让开 */
     const row=s=>Math.min(top(s)-1.6*SP,...hi.filter(h=>h[0]===s).map(h=>h[2]-.6*SP));
-    for(let y=1;y<ROWS/P;y++)if(m.items.some(i=>i.k==='n'&&sys(m,i.s)===y)){const n=barNo(m,y);paint();if(n>1)boxed(x,String(n),L,row(y*P)+2,17)}
-    for(let s=0;s<ROWS;s++){const cy=row(s);let end=0,wide=0;for(const i of m.items.filter(i=>i.k==='txt'&&i.s===s).sort((a,b)=>a.c-b.c)){paint(i);x.textAlign='left';x.textBaseline='alphabetic';const X=colX(m,sys(m,s),i.c)-.6*SP;
-      if(PART.test(i.t.trim())){const a=Math.max(i.c<2?L:X,wide);boxed(x,i.t.trim(),a,cy-30,23);wide=a+x.measureText(i.t).width+30}
+    for(let y=1;y<ROWS/P;y++)if(m.items.some(i=>i.k==='n'&&sys(m,i.s)===y)){const n=barNo(m,y);paint();if(n>1)boxed(x,String(n),L,Math.min(row(y*P)+2,top(y*P)-2*SP),17)}
+    for(let s=0;s<ROWS;s++){const cy=row(s);let end=0,wide=0;for(const i of m.items.filter(i=>i.k==='txt'&&i.s===s).sort((a,b)=>a.c-b.c)){paint(i);x.textAlign='left';x.textBaseline='alphabetic';const X=at(m,sys(m,s),i)-.6*SP;
+      if(SIGN.test(i.t.trim())){const t=i.t.trim(),seg=/^(𝄋|segno)$/i.test(t);x.font=`italic 23px ${SANS}`;const w=seg?26:x.measureText(t).width,a=Math.max(wide,Math.min(X,R-w));seg?segno(x,a+13,cy-44):x.fillText(t,a,cy-34);wide=a+w+14}
+      else if(PART.test(i.t.trim())){const a=Math.max(i.c<2?L:X,wide);boxed(x,i.t.trim(),a,cy-30,23);wide=a+x.measureText(i.t).width+30}
       else{const a=Math.max(X,end);if(CHORD.test(i.t))end=chord(x,i.t,a,cy)+9;else{x.font=`24px ${SANS}`;x.fillText(i.t,a,cy);end=a+x.measureText(i.t).width+9}}}}}
   else for(const i of m.items)if(i.k==='txt'){paint(i);x.font=`600 ${SP*1.9}px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif`;x.textAlign='left';x.textBaseline='alphabetic';
     x.fillText(i.t,colX(m,sys(m,i.s),i.c)-.6*SP,Math.min(top(i.s)-1.5*SP,...hi.filter(h=>h[0]===i.s&&Math.abs(h[1]-i.c)<3).map(h=>h[2]-.5*SP)))}
+  for(let s=0;s<ROWS;s++)lyrics(x,m,s,Math.max(top(s)+4*SP+50,lows[s]+32),paint);
+  if(F&&m.head){const h=m.head,put=(t,a,y,px,al)=>{if(!t)return;x.font=`${px}px ${SANS}`;x.textAlign=al;x.fillText(t,a,y,R-L)};paint();x.textBaseline='alphabetic';put(h.t,W/2,58,44,'center');put(h.m,W/2,90,20,'center');put(h.l,L,114,20,'left');put(h.r,R,114,20,'right')}
   x.restore()}
 
-const blank=(key=0,v=2)=>({v,style:'treble',key,time:'4/4',items:[]});
+/* ---------- 歌词：字对着音的中间，标点挂在后面；英文以 - 结尾的，在两个音节中间画短横 ---------- */
+const TAIL=/[，。、；：！？,.;:!?]+$/;
+function lyrics(x,m,s,y,paint){
+  const l=m.items.filter(i=>i.k==='lyr'&&i.s===s).sort((a,b)=>a.c-b.c);if(!l.length)return;x.textAlign='left';x.textBaseline='alphabetic';
+  const line=(get,y,px)=>{const o=l.map(i=>[i,get(i.t)]).filter(a=>a[1]).map(([i,t])=>{const hy=/.-$/.test(t),show=hy?t.slice(0,-1):t;x.font=`${px}px ${SANS}`;const w=x.measureText(show.replace(TAIL,'')||show).width,a=at(m,sys(m,s),m.items.find(n=>n.k==='n'&&n.s===s&&n.c===i.c)||i)-w/2;return{i,hy,show,a,w}});
+    o.forEach((e,n)=>{paint(e.i);x.fillText(e.show,e.a,y);if(e.hy){const q=o[n+1],r=e.a+e.w;x.fillText('-',(q?(r+q.a)/2:r+9)-px*.17,y)}})};
+  const cut=t=>{const k=t.indexOf('/');return k<0?[t,'']:[t.slice(0,k),t.slice(k+1)]};
+  line(t=>/[A-Za-z]/.test(cut(t)[0])?'':cut(t)[0],y,27);line(t=>/[A-Za-z]/.test(cut(t)[0])?cut(t)[0]:'',y,21);line(t=>cut(t)[1],y+29,19)}
+/* 一串歌词拆成一个音一份：中文一字一份，英文按空格和 - 拆，_ 是空一个音 */
+const syllables=t=>/\//.test(t)?[t.trim()]:t.match(/_|[A-Za-z0-9'’]+-?[，。、；：！？,.;:!?]*|[^\sA-Za-z0-9_，。、；：！？,.;:!?-][，。、；：！？,.;:!?]*/g)||[];
+
+/* ---------- 整首转调：音、临时升降号、调号、中途的转调和和弦名一起移 ---------- */
+const SEMI=[0,2,4,5,7,9,11],LET='CDEFGAB',mod=(a,b)=>((a%b)+b)%b,semis=t=>SEMI[mod(t,7)]+12*Math.floor(t/7);
+const sigOf=(t,v)=>{const o=[3,0,4,1,5,2,6];return v>0&&o.slice(0,v).includes(mod(t,7))?1:v<0&&o.slice(7+v).includes(mod(t,7))?-1:0};
+const ACC={'-1':'b',0:'n',1:'#'};
+/* key 是新的调号，n 是移几个半音（正为高）。有音超出能放的范围时返回 null */
+function shiftBy(m,key,n){
+  const move=v=>{let to=v+key-m.key;while(to>7)to-=12;while(to<-7)to+=12;const l=mod((to-v)*4,7);return{to,d:l+7*Math.round((n*7/12-l)/7)}},keyIn=(y,c)=>keyAt(m,y,c+.5),out=new Map();
+  for(let s=0;s<ROWS;s++){const y=sys(m,s),base=bass(m,s)?26:38,bars=m.items.filter(i=>i.k==='bar'&&i.y===y).map(i=>i.c);let bar=-1,was={},now={};
+    for(const i of m.items.filter(i=>i.k==='n'&&i.s===s).sort((a,b)=>a.c-b.c)){const b=bars.filter(c=>c<=i.c).length;if(b!==bar){bar=b;was={};now={}}
+      const v=keyIn(y,i.c),{to,d}=move(v),t=base-i.p,A=i.a?{b:-1,n:0,'#':1}[i.a]:was[t]??sigOf(t,v);if(i.a)was[t]=A;
+      const S=semis(t)+A+n;let u=t+d,B=S-semis(u);if(Math.abs(B)>1){u+=Math.sign(B);B=S-semis(u)}
+      const a=i.a||(now[u]??sigOf(u,to))!==B?ACC[B]:'',p=base-u;if(p<-9||p>17)return null;if(a)now[u]=B;out.set(i,{...i,p,a})}}
+  const name=(root,acc,{to,d})=>{const l=LET.indexOf(root),S=SEMI[l]+(/[b♭]/.test(acc)?-1:/[#♯]/.test(acc)?1:0)+n,al=u=>mod(S-SEMI[mod(u,7)]+6,12)-6;let u=l+d;const odd=u=>/E1|B1|C-1|F-1/.test(LET[mod(u,7)]+al(u))&&al(u)!==sigOf(u,to);
+    if(Math.abs(al(u))>1||odd(u))u=[u+1,u-1].filter(z=>!odd(z)).sort((a,b)=>Math.abs(al(a))-Math.abs(al(b)))[0];return LET[mod(u,7)]+(al(u)<0?'b':al(u)>0?'#':'')};
+  return{...m,key:move(m.key).to,items:m.items.map(i=>{if(i.k==='n')return out.get(i);if(i.k==='key')return{...i,v:move(i.v).to};
+    if(i.k!=='txt')return{...i};const w=i.t.trim().split(/(\s+|→|->)/);if(!w.every((t,j)=>j%2||!t||CHORD.test(t)))return{...i};const mv=move(keyIn(sys(m,i.s),i.c));
+    return{...i,t:w.map((t,j)=>j%2?t:t.replace(/(^|\/)([A-G])([b#♭♯]?)/g,(_,q,r,a)=>q+name(r,a,mv))).join('')}})}}
+/* dir：0 就近，1 往高，-1 往低 */
+function transpose(m,key,dir=0){
+  const up=mod((key-m.key)*7,12),near=up>6?up-12:up,far=near>0?near-12:near+12;if(!up)return key===m.key?m:shiftBy(m,key,0);
+  return dir>0?shiftBy(m,key,up):dir<0?shiftBy(m,key,up-12):shiftBy(m,key,near)||shiftBy(m,key,far)}
+
+const blank=(key=0,v=2)=>({v,...(v===2?{g:1}:{}),style:'treble',key,time:'4/4',items:[]});
 /* 备份文件可能被改过，只收认得的内容 */
 function clean(m){
-  if(!m||typeof m!=='object'||!Array.isArray(m.items))return null;const int=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,o=blank(int(m.key,-7,7)?m.key:0,m.v===2?2:1);
+  if(!m||typeof m!=='object'||!Array.isArray(m.items))return null;const int=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,o=blank(int(m.key,-7,7)?m.key:0,m.v===2?2:1);if(!m.g)delete o.g;
   if(['treble','bass','piano'].includes(m.style))o.style=m.style;o.time=/^\d{1,2}\/\d{1,2}$/.test(m.time)?m.time:'';const Y=ROWS/per(o)-1,D=[1,2,4,8,16];
-  for(const i of m.items){if(!i||!int(i.c,0,N))continue;
+  for(const i of m.items){if(!i||!int(i.c,0,N))continue;const was=o.items.length;
     if(i.k==='n'&&int(i.s,0,ROWS-1)&&int(i.p,-9,17)&&D.includes(i.d))o.items.push({k:'n',s:i.s,c:i.c,p:i.p,d:i.d,dot:!!i.dot,a:['#','b','n'].includes(i.a)?i.a:'',t:!!i.t});
     else if(i.k==='r'&&int(i.s,0,ROWS-1)&&D.includes(i.d))o.items.push({k:'r',s:i.s,c:i.c,d:i.d,dot:!!i.dot});
-    else if(i.k==='bar'&&int(i.y,0,Y))o.items.push({k:'bar',y:i.y,c:i.c,end:!!i.end});
+    else if(i.k==='bar'&&int(i.y,0,Y))o.items.push({k:'bar',y:i.y,c:i.c,end:!!i.end,...(i.dbl?{dbl:true}:{})});
     else if(i.k==='key'&&int(i.y,0,Y)&&int(i.v,-7,7))o.items.push({k:'key',y:i.y,c:i.c,v:i.v});
-    else if(i.k==='txt'&&int(i.s,0,ROWS-1)&&typeof i.t==='string'&&i.t)o.items.push({k:'txt',s:i.s,c:i.c,t:i.t.slice(0,60)})}
+    else if(i.k==='txt'&&int(i.s,0,ROWS-1)&&typeof i.t==='string'&&i.t)o.items.push({k:'txt',s:i.s,c:i.c,t:i.t.slice(0,60)});
+    else if(i.k==='lyr'&&int(i.s,0,ROWS-1)&&typeof i.t==='string'&&i.t)o.items.push({k:'lyr',s:i.s,c:i.c,t:i.t.slice(0,40)});
+    if(o.items.length>was&&Number.isFinite(i.o)&&i.o)o.items[was].o=clamp(i.o,-.5,.5)}
+  if(m.head&&typeof m.head==='object'){o.head={};for(const k of['t','m','l','r'])if(typeof m.head[k]==='string')o.head[k]=m.head[k].slice(0,120)}
   return o}
-return{W,H,N,hit,draw,blank,clean,colX:(m,y,c)=>(use(m),colX(m,y,c)),yOf:(m,s,p)=>(use(m),top(s)+p*SP/2)}})();
+return{W,H,N,hit,draw,transpose,syllables,blank,clean,colX:(m,y,c)=>(use(m),colX(m,y,c)),yOf:(m,s,p)=>(use(m),top(s)+p*SP/2)}})();

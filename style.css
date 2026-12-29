@@ -256,7 +256,11 @@ dialog .list>*{width:100%}
 #where .list>*{white-space:normal;overflow-wrap:anywhere;padding:8px 14px}
 #more small{color:var(--soft);display:block;margin:12px 0 0;line-height:1.5}
 #verMsg{margin:0;text-align:center}#verMsg:empty{display:none}
-#word div,#rename div{margin-top:16px}
+#word div,#rename div,#shift .field{margin-top:16px}
+#tList{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+#tList button{display:grid;place-content:center;gap:1px;min-height:56px;padding:4px;line-height:1.2}
+#tList b{font-size:18px}#tList small{color:var(--soft);font-size:12px}
+#shift .field{margin-bottom:16px}
 #newsVer{font-size:20px;font-weight:700;color:var(--wine)}
 #news h3{font-size:15px}
 #news ul{margin:6px 0 20px;padding-left:20px;line-height:1.7}

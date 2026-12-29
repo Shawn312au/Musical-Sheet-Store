@@ -128,7 +128,7 @@
   <div id="num"></div>
 </section>
 <section id="music" hidden aria-label="点音符">
-  <div class="mRow"><button id="mBack"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>返回</button><h2 id="mTitle"></h2><button id="mUndo" aria-label="撤销"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button><button id="mRedo" aria-label="重做"><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button><button id="mDraft">手写草稿</button><button id="mNew" hidden>换新样式</button><button id="mWide">放大</button><button class="main" id="mOk">完成</button></div>
+  <div class="mRow"><button id="mBack"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>返回</button><h2 id="mTitle"></h2><button id="mUndo" aria-label="撤销"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button><button id="mRedo" aria-label="重做"><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button><button id="mDraft">手写草稿</button><button id="mShift">整首转调</button><button id="mNew" hidden>换新样式</button><button id="mWide">放大</button><button class="main" id="mOk">完成</button></div>
   <div class="mRow"><select id="mStyle" aria-label="谱式"><option value="treble">高音谱</option><option value="bass">低音谱</option><option value="piano">钢琴大谱表</option></select><select id="mKey" aria-label="调号"></select><select id="mTime" aria-label="拍号"><option>4/4</option><option>3/4</option><option>2/4</option><option>2/2</option><option>6/8</option><option>9/8</option><option>12/8</option><option value="">无拍号</option></select><span id="mMore"></span><select id="nKey" aria-label="转到哪个调" hidden></select></div>
   <div class="mRow" id="mDur"></div>
   <p id="mHint"></p>
@@ -146,7 +146,9 @@
 
 <dialog id="rename"><form id="rnForm"><h2>改名字</h2><input id="rnIn" autocomplete="off" maxlength="80" aria-label="名字"><div><button type="button" id="rnNo">取消</button><button class="main">好</button></div></form></dialog>
 
-<dialog id="word"><form id="wordForm"><p>和弦名或文字，如 G7、Am、渐慢</p><input id="wordIn" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="60" aria-label="和弦名或文字"><div><button type="button" id="wordNo">取消</button><button class="main">好</button></div></form></dialog>
+<dialog id="shift"><h2>整首转调</h2><p id="tNow"></p><div id="tList"></div><label class="field">音往哪边移<select id="tDir"><option value="0">就近</option><option value="1">往高</option><option value="-1">往低</option></select></label><div><button id="tNo">取消</button></div></dialog>
+
+<dialog id="word"><form id="wordForm"><p id="wordMsg">和弦名或文字，如 G7、Am、渐慢</p><input id="wordIn" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="300" aria-label="和弦名、文字或歌词"><div><button type="button" id="wordNo">取消</button><button class="main">好</button></div></form></dialog>
 
 <dialog id="more"><h2>备份与恢复</h2><div class="list">
   <button class="main" id="bSave"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>备份全部琴谱</button>

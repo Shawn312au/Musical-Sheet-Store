@@ -17,9 +17,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.17';
+const APP='1.18';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['新加的五线谱改成印刷谱的样式：音符小一点，线条细一点','以前做的五线谱保持原样；想换的话，打开“点音符”，再点“换新样式”','写 Verse、Chorus、副歌这些段落名会自动加框，每行开头有小节号'];
+const NEWS=['新功能“整首转调”：打开“点音符”，点“整首转调”，选一个调，音符、调号和和弦名一起变','五线谱可以加歌词：点“歌词”，再点一个音，可以一次打一整句','原来的“转调”改名叫“中途转调”，用法不变'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -707,7 +707,8 @@ async function inked(id){const b=await store.bytes(id),s=await store.note(id);if
 /* ---------- 点音符：在空白五线谱上点出印刷体的谱 ---------- */
 let mu=null; // {sid,page,m:谱面,undo,redo,sel,was}
 const fifths=k=>{const p=pc(k);if(p<0)return 0;return[0,-5,2,-3,4,-1,6,1,-4,3,-2,5][(p+(/m$/.test(k)?3:0))%12]};
-const KEYS=[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(v=>[v,['C♭','G♭','D♭','A♭','E♭','B♭','F','C','G','D','A','E','B','F♯','C♯'][v+7]+' 大调'+(v?`（${Math.abs(v)}${v>0?'♯':'♭'}）`:'')]);
+const tonic=v=>['C♭','G♭','D♭','A♭','E♭','B♭','F','C','G','D','A','E','B','F♯','C♯','G♯','D♯','A♯'][v+7];
+const KEYS=[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(v=>[v,tonic(v)+' 大调'+(v?`（${Math.abs(v)}${v>0?'♯':'♭'}）`:'')]);
 $('mKey').append(...KEYS.map(([value,textContent])=>el('option',{value,textContent})));$('nKey').append(...KEYS.map(([value,textContent])=>el('option',{value,textContent})));
 /* 哪一页能点音符：新加的五线谱有记号；1.6 版加的没有，点进去时再核对图片是不是空白五线谱 */
 const staffId=s=>s?.music?s.music.page:s?.pages?.length===1&&s.pages[0].w===Music.W&&s.pages[0].h===Music.H&&/过门/.test(s.tags||'')?s.pages[0].id:null;
@@ -721,7 +722,7 @@ const tool2=(box,t,on,f)=>{const b=el('button',{textContent:t,onclick:()=>{f();m
 DUR.forEach(([d,t])=>tool2('mDur',t,()=>dur===d&&(mode==='n'||mode==='r'),()=>{dur=d;if(mode!=='r')mode='n'}));
 tool2('mDur','休止',()=>mode==='r',()=>mode=mode==='r'?'n':'r');tool2('mDur','附点',()=>mDot,()=>mDot=!mDot);
 [['#','♯','升'],['b','♭','降'],['n','♮','还原']].forEach(([a,t,l])=>tool2('mDur',t,()=>mAcc===a,()=>{mAcc=mAcc===a?'':a;mode='n'}).setAttribute('aria-label',l));
-[['bar','小节线'],['end','终止线'],['key','转调'],['txt','和弦／文字']].forEach(([k,t])=>tool2('mMore',t,()=>mode===k,()=>mode=mode===k?'n':k));
+[['bar','小节线'],['end','终止线'],['key','中途转调'],['txt','和弦／文字'],['lyr','歌词']].forEach(([k,t])=>tool2('mMore',t,()=>mode===k,()=>mode=mode===k?'n':k));
 const snap=()=>JSON.stringify(mu.m),draftKey=()=>'music-'+mu.page;
 /* 从演奏画面或编歌单的预览都能进来 */
 async function openMusic(sid,page){
@@ -744,13 +745,13 @@ function muBar(){
   const k=mu.sel?.k;for(const i of['mUp','mDown'])$(i).disabled=k!=='n';$('mSharp').disabled=$('mTie').disabled=k!=='n';$('mLeft').disabled=$('mRight').disabled=$('mDel').disabled=!k;$('mTie').setAttribute('aria-pressed',!!mu.sel?.t);
   $('mStyle').value=mu.m.style;$('mKey').value=mu.m.key;$('mTime').value=mu.m.time;$('nKey').hidden=mode!=='key';
   $('mWide').textContent=wide?'看整行':'放大';$('mPaper').style.width=wide?Music.W*(mu.m.v===2?1.35:.9)+'px':'100%';$('mNew').hidden=mu.m.v===2;$('mGhost').hidden=!ghost;$('mDraft').setAttribute('aria-pressed',ghost);
-  $('mHint').textContent=k?'蓝色的是选中的，可以用下面的键改；点别的位置继续加。':mode==='n'?'点五线谱放一个音；同一格再点别的高低就是和弦。点已有的音会选中它。':mode==='r'?'点一下放休止符。':mode==='key'?'选好要转的调，再点放在哪里。':mode==='txt'?'点一下位置，再输入和弦名或文字。':'点一下放在哪里。'}
+  $('mHint').textContent=k?'蓝色的是选中的，可以用下面的键改；点别的位置继续加。':mode==='n'?'点五线谱放一个音；同一格再点别的高低就是和弦。点已有的音会选中它。':mode==='r'?'点一下放休止符。':mode==='key'?'选好要转的调，再点放在哪里。':mode==='txt'?'点一下位置，再输入和弦名或文字。':mode==='lyr'?'点一个音，再打歌词。可以一次打一句，会一个音放一个字。点已有的歌词可以改。':'点一下放在哪里。'}
 /* 每次改动前整份记下来，撤销时放回去；还没按完成的也先存在设备里 */
 function change(f){const b=snap();f();if(snap()!==b){mu.undo.push(b);if(mu.undo.length>200)mu.undo.shift();mu.redo=[];pref.set(draftKey(),snap())}muDraw()}
 const back=(from,to)=>{if(!from.length)return;to.push(snap());mu.m=JSON.parse(from.pop());mu.sel=null;pref.set(draftKey(),snap());muDraw()};
 const add=i=>{mu.m.items.push(i);mu.sel=i};
 let word=null;$('word').onclose=()=>{word?.(null);word=null};$('wordNo').onclick=()=>$('word').close();$('wordForm').onsubmit=e=>{e.preventDefault();const f=word;word=null;f?.($('wordIn').value.trim());$('word').close()};
-const askWord=v=>new Promise(r=>{$('wordIn').value=v;word=r;$('word').showModal();$('wordIn').focus()});
+const askWord=(v,lyr)=>new Promise(r=>{$('wordMsg').textContent=lyr?'歌词。一次可以打一句，一个音放一个字；_ 是空一个音；英文音节用 - 分开':'和弦名或文字，如 G7、Am、渐慢';$('wordIn').value=v;word=r;$('word').showModal();$('wordIn').focus()});
 /* 不用 click：笔尖稍微一滑，iPad 就当成拖动画面，click 不会来。笔一律算点音符，手指滑动才是移动谱面 */
 let tapAt=null,tapPen=0;
 $('mCv').addEventListener('touchstart',e=>{if([...e.changedTouches].some(t=>t.touchType==='stylus'))e.preventDefault()},{passive:false});
@@ -772,27 +773,45 @@ async function putAt(e){
     return change(()=>{mu.m.items=I.filter(i=>!(i.k==='r'&&i.s===s&&i.c===c));const o=all[0]||{d:dur,dot:mDot};add(mode==='n'?{k:'n',s,c,p:h.p,d:o.d,dot:o.dot,a:mAcc,t:!!all[0]?.t}:{k:'r',s,c,d:dur,dot:mDot});mAcc='';mDot=false})}
   if(mode==='bar'||mode==='end'){if(bar)return pick(bar);if(inCol)return toast('这里已经有音符，请点它旁边');return change(()=>add({k:'bar',y,c,end:mode==='end'}))}
   if(mode==='key')return change(()=>{mu.m.items=I.filter(i=>i!==here('key'));add({k:'key',y,c,v:+$('nKey').value})});
+  if(mode==='lyr')return sing(s,c);
   const old=here('txt'),t=await askWord(old?.t||'');if(mu!==me||t===null)return;
   change(()=>{mu.m.items=mu.m.items.filter(i=>i!==old);mu.sel=null;if(t)add({k:'txt',s,c,t:t.slice(0,60)})})}
+/* 歌词跟着音走：从点的那个音开始，一个音一份；连音线后面同样高低的音不占字 */
+async function sing(s,c){
+  const me=mu,ns=[...new Set(me.m.items.filter(i=>i.k==='n'&&i.s===s).map(i=>i.c))].sort((a,b)=>a-b),near=ns.reduce((a,b)=>Math.abs(b-c)<Math.abs(a-c)?b:a,99);if(Math.abs(near-c)>1)return toast('请点在音符上，或音符的下面');
+  const old=me.m.items.find(i=>i.k==='lyr'&&i.s===s&&i.c===near),t=await askWord(old?.t||'',true);if(mu!==me||t===null)return;
+  const rows=[],P=me.m.style==='piano'?2:1;for(let r=s;r<8;r+=P){const at=c=>me.m.items.filter(i=>i.k==='n'&&i.s===r&&i.c===c),cs=[...new Set(me.m.items.filter(i=>i.k==='n'&&i.s===r).map(i=>i.c))].sort((a,b)=>a-b);
+    cs.forEach((k,j)=>{if(r===s&&k<near)return;const held=j&&!(r===s&&k===near)&&at(cs[j-1]).some(a=>a.t&&at(k).some(b=>b.p===a.p));if(!held)rows.push([r,k])})}
+  const w=Music.syllables(t),put=w.length?w.slice(0,rows.length):[''];
+  change(()=>{mu.sel=null;put.forEach((t,j)=>{const[r,k]=rows[j];mu.m.items=mu.m.items.filter(i=>!(i.k==='lyr'&&i.s===r&&i.c===k));if(t&&t!=='_')mu.m.items.push({k:'lyr',s:r,c:k,t:t.slice(0,40)})})});
+  if(w.length>rows.length)toast(`音不够，后面 ${w.length-rows.length} 个字没有放进去`)}
 const column=i=>i.k==='n'?mu.m.items.filter(x=>x.k==='n'&&x.s===i.s&&x.c===i.c):[i];
 const pitch=d=>()=>change(()=>{const i=mu.sel,o=column(i).map(x=>x.p);let p=i.p+d;while(o.includes(p))p+=d;if(p>=-9&&p<=17)i.p=p});
 const shift=d=>()=>change(()=>{const i=mu.sel,g=column(i),c=i.c+d,note=i.k==='n'||i.k==='r',P=mu.m.style==='piano'?2:1,Y=x=>x.y??Math.floor(x.s/P);
-  if(c<0||c>Music.N-(note?1:0)||mu.m.items.some(x=>!g.includes(x)&&x.c===c&&(note?(x.k==='n'||x.k==='r')&&x.s===i.s||x.k==='bar'&&x.y===Y(i):i.k==='bar'?x.k!=='txt'&&x.k!=='key'&&Y(x)===i.y:x.k===i.k&&(x.s??x.y)===(i.s??i.y))))return toast('那边没有空位');g.forEach(x=>x.c=c)});
+  if(c<0||c>Music.N-(note?1:0)||mu.m.items.some(x=>!g.includes(x)&&x.c===c&&(note?(x.k==='n'||x.k==='r')&&x.s===i.s||x.k==='bar'&&x.y===Y(i):i.k==='bar'?x.k!=='txt'&&x.k!=='key'&&Y(x)===i.y:x.k===i.k&&(x.s??x.y)===(i.s??i.y))))return toast('那边没有空位');if(i.k==='n')g.push(...mu.m.items.filter(x=>x.k==='lyr'&&x.s===i.s&&x.c===i.c));g.forEach(x=>x.c=c)});
 $('mUp').onclick=pitch(-1);$('mDown').onclick=pitch(1);$('mLeft').onclick=shift(-1);$('mRight').onclick=shift(1);
 $('mSharp').onclick=()=>change(()=>{const a=['','#','b','n'];mu.sel.a=a[(a.indexOf(mu.sel.a)+1)%4]});
 $('mTie').onclick=()=>change(()=>{const v=!mu.sel.t;column(mu.sel).forEach(x=>x.t=v)});
-$('mDel').onclick=()=>change(()=>{mu.m.items=mu.m.items.filter(i=>i!==mu.sel);mu.sel=null});
+$('mDel').onclick=()=>change(()=>{const d=mu.sel;mu.m.items=mu.m.items.filter(i=>i!==d);if(d.k==='n'&&!mu.m.items.some(i=>i.k==='n'&&i.s===d.s&&i.c===d.c))mu.m.items=mu.m.items.filter(i=>!(i.k==='lyr'&&i.s===d.s&&i.c===d.c));mu.sel=null});
 $('mUndo').onclick=()=>back(mu.undo,mu.redo);$('mRedo').onclick=()=>back(mu.redo,mu.undo);
 $('mKey').onchange=()=>change(()=>mu.m.key=+$('mKey').value);$('mTime').onchange=()=>change(()=>mu.m.time=$('mTime').value);
 /* 单行和大谱表之间换：小节线和转调跟着换到对应的行 */
 $('mStyle').onchange=()=>change(()=>{const v=$('mStyle').value,a=mu.m.style==='piano',b=v==='piano';mu.m.style=v;if(a===b)return;mu.sel=null;const seen=new Set();
   mu.m.items=mu.m.items.flatMap(i=>i.y===undefined?[i]:b?[{...i,y:i.y>>1}]:[{...i,y:i.y*2},{...i,y:i.y*2+1}]).filter(i=>{if(i.y===undefined)return true;const k=[i.k,i.y,i.c].join();return!seen.has(k)&&seen.add(k)})});
-$('mNew').onclick=async()=>{const me=mu;if(strokesOf(me.page).length&&!await ask('换新样式后，谱线会变窄，这一页手写的笔记可能对不准。要换吗？','换新样式'))return;if(mu===me)change(()=>mu.m.v=2)};
+$('mNew').onclick=async()=>{const me=mu;if(strokesOf(me.page).length&&!await ask('换新样式后，谱线会变窄，这一页手写的笔记可能对不准。要换吗？','换新样式'))return;if(mu===me)change(()=>{mu.m.v=2;mu.m.g=1})};
+/* 整首转调 */
+$('mShift').onclick=()=>{if(!mu.m.items.some(i=>i.k==='n'||i.k==='txt'))return toast('还没有音符。空白谱直接选调号就可以');
+  $('tNow').textContent=`现在是 ${tonic(mu.m.key)} 大调（或 ${tonic(mu.m.key+3)} 小调）。要转到哪个调？`;$('tDir').value='0';
+  $('tList').replaceChildren(...[0,-5,2,-3,4,-1,6,1,-4,3,-2,5].map(v=>el('button',{disabled:v===mu.m.key,onclick:()=>{const m=Music.transpose(mu.m,v,+$('tDir').value);if(!m)return toast('有的音会太高或太低，请换“音往哪边移”');
+    $('shift').close();change(()=>{mu.m=m;mu.sel=null});toast(`已转到 ${tonic(v)} 大调，点“完成”就保存`)}},el('b',{textContent:tonic(v)}),el('small',{textContent:tonic(v+3)+'m'}))));$('shift').showModal()};
+$('tNo').onclick=()=>$('shift').close();
 $('mWide').onclick=()=>{wide=!wide;pref.set('mzoom',wide?'1':'0');muBar()};$('mDraft').onclick=()=>{ghost=!ghost;muBar()};
 $('mBack').onclick=async()=>{if(snap()!==mu.was&&!await ask('音符还没有保存，要放弃这次的改动吗？','放弃'))return;closeMusic()};
 $('mOk').onclick=async()=>{
   const me=mu,s=scores.find(x=>x.id===me.sid);if(!s)return;$('mOk').disabled=true;
   try{const c=newCanvas(Music.W,Music.H);Music.draw(c.getContext('2d'),me.m);const page=await blobOf(c,.92);let cover=null,rec={...s,music:{...me.m,page:me.page}};
+    /* 曲目资料里的调跟着变，曲库按调筛选才找得到 */
+    const was=JSON.parse(me.was).key,minor=/m$/.test(normKey(s.key));if(was!==me.m.key&&normKey(s.key)&&fifths(normKey(s.key))===was)rec.key=normKey(tonic(me.m.key+(minor?3:0))+(minor?'m':''));
     if(s.pages[0].id===me.page){const t=newCanvas(420,420*Music.H/Music.W),x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,t.width,t.height);cover=await blobOf(t,.8);rec={...rec,cover:crypto.randomUUID(),coverOf:me.page}}
     await store.saveMusic(rec,page,cover);if(cover&&s.cover)store.drop(s.cover).catch(()=>{});
     if(pl)for(const p of pl.pages)if(p.id===me.page){const u=p.img.src;p.img.src=URL.createObjectURL(page);if(u)URL.revokeObjectURL(u)}
