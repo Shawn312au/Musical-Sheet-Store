@@ -13,9 +13,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.13';
+const APP='1.14';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['App 会自动检查更新，不用自己去点','首页版本号旁边，会写出检查的结果','有新版本时，回到首页就会弹出视窗问要不要更新'];
+const NEWS=['点“＋ 空白纸”后，会马上打开让您写字，写完点“完成”','空白纸有红色按钮“✎ 写字”：歌单列表、预览和弹的时候都有','没有 Apple Pencil，也可以直接用手指在空白纸上写'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -374,22 +374,22 @@ function openGroup(g){
   if(!store)return;gr={old:g,items:g?songs(g).map(s=>s.id):[],made:[]};
   $('gHead').textContent=g?'编辑歌单':'新建歌单';$('gDel').hidden=!g;$('gName').value=g?.name||'';$('gQ').value='';gr.was=grNow();
   drawItems();drawPick();$('group').hidden=false;$('group').scrollTop=0;$('lib').inert=true}
-/* 新加的空白五线谱，最后没有留在歌单里的就删掉，不留在曲库；已经点了音符的不删 */
-const closeGroup=(kept=[])=>{const gone=scores.filter(s=>gr.made.includes(s.id)&&!kept.includes(s.id)&&!s.music?.items.length);gone.forEach(s=>dropScore(s).catch(()=>{}));gr=null;$('group').hidden=true;$('lib').inert=false};
+/* 新加的空白五线谱，最后没有留在歌单里的就删掉，不留在曲库；已经点了音符或写了字的不删 */
+const closeGroup=(kept=[])=>{const gone=scores.filter(s=>gr.made.includes(s.id)&&!kept.includes(s.id)&&!s.music?.items.length&&!strokesOf(s.pages[0]?.id).length);gone.forEach(s=>dropScore(s).catch(()=>{}));gr=null;$('group').hidden=true;$('lib').inert=false};
 const label=s=>el('span',{className:'t'},s.title||'未命名',el('small',{textContent:[nice(s.key),`${s.pages.length} 页`,s.composer].filter(Boolean).join('，')}));
 /* 预览：编歌单时先看整份谱，免得同名的歌选错。能加入时，右上角有“加入歌单” */
 let pk=null; // {s,urls}
 const seeBtn=(s,add,...k)=>{const b=el('button',{className:'see',onclick:()=>openPeek(s,add)},...k,label(s));b.setAttribute('aria-label','预览：'+(s.title||'未命名'));return b};
 async function openPeek(s,add){
   const me=pk={s,urls:[]};$('kTitle').textContent=s.title||'未命名';$('kInfo').textContent=[nice(s.key),`${s.pages.length} 页`,s.composer,s.line].filter(Boolean).join('，');
-  $('kAdd').hidden=!add;me.add=add;$('kMusic').hidden=!staffId(s);$('kAdd').textContent=gr.items.includes(s.id)?'再加一次':'加入歌单';
+  $('kAdd').hidden=!add;me.add=add;$('kMusic').hidden=!staffId(s);$('kWrite').hidden=!isPaper(s);$('kAdd').textContent=gr.items.includes(s.id)?'再加一次':'加入歌单';
   const im=s.pages.map((p,i)=>{const m=el('img',{alt:`第 ${i+1} 页`});if(p.w&&p.h)m.style.aspectRatio=p.w+'/'+p.h;return m});
   $('kPages').replaceChildren(...im);$('peek').hidden=false;$('peek').scrollTop=0;$('group').inert=true;
   for(const[i,p]of s.pages.entries()){
     try{const b=await inked(p.id);if(pk!==me)return;const u=URL.createObjectURL(b);me.urls.push(u);im[i].src=u}
     catch{if(pk!==me)return;im[i].replaceWith(el('p',{className:'hint',textContent:`第 ${i+1} 页打不开，请从备份恢复`}))}}}
 const closePeek=()=>{pk?.urls.forEach(u=>URL.revokeObjectURL(u));pk=null;$('peek').hidden=true;$('kPages').replaceChildren();$('group').inert=false};
-$('kBack').onclick=closePeek;$('kMusic').onclick=()=>openMusic(pk.s.id,staffId(pk.s));$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
+$('kBack').onclick=closePeek;$('kMusic').onclick=()=>openMusic(pk.s.id,staffId(pk.s));$('kWrite').onclick=()=>writeOn(pk.s,pk);$('kAdd').onclick=()=>{const{s}=pk;closePeek();addItem(s)};
 function addItem(s){const n=gr.items.filter(i=>i===s.id).length;gr.items.push(s.id);drawItems();drawPick();toast(n?`《${s.title}》又放了一次，共 ${n+1} 次`:`已加入《${s.title}》`)}
 /* 空白五线谱和空白纸都是一首只有一页的普通曲目，所以手写、翻页、备份、PDF 都跟别的谱一样 */
 async function staffPage(paper){
@@ -401,7 +401,7 @@ async function addStaff(at,paper){
     /* 取名用前后真正的歌，跳过中间的五线谱和空白纸 */
     name=(i,d)=>{let j=i;while(own(song(j))&&song(j+d))j+=d;return song(own(song(j))?i:j)?.title||'未命名'},mid=at>0&&at<me.items.length;lockAdd(true);
   try{const D={pages:[await staffPage(paper)],removed:[],music:paper?null:Music.blank(fifths(scores.find(s=>s.id===me.items[at-1])?.key))};await saveScore(D,{title:mid?`${paper?'和弦':'过门'}：${name(at-1,-1)} → ${name(at,1)}`:paper?'空白纸':'空白五线谱',composer:'',key:'',line:'',tags:paper?'和弦':'过门'});
-    me.made.push(D.id);me.items.splice(at,0,D.id);drawItems();drawPick();toast(paper?'已放入空白纸，保存后打开歌单，用笔写和弦':'已放入空白五线谱，点它的名字就能点音符')}
+    me.made.push(D.id);me.items.splice(at,0,D.id);drawItems();drawPick();if(paper)writeOn(scores.find(s=>s.id===D.id));else toast('已放入空白五线谱，点它的名字就能点音符')}
   catch(e){toast(why(e))}
   lockAdd(false)}
 const askWhere=paper=>{
@@ -423,7 +423,7 @@ function drawItems(){
   $('gItems').replaceChildren(...gr.items.map((id,i)=>{const s=scores.find(x=>x.id===id),name=s.title||'未命名';
     const b=(t,l,f,off)=>{const x=el('button',{textContent:t,disabled:!!off,onclick:f});x.setAttribute('aria-label',l+'：'+name);return x};
     const grip=el('span',{className:'pick grip',textContent:'≡'});grip.style.cssText='width:44px;padding:0;border:0;background:none;flex:none';
-    const li=el('li',{},grip,el('span',{textContent:i+1}),seeBtn(s,false),
+    const li=el('li',{className:isPaper(s)?'paper':''},grip,el('span',{textContent:i+1}),seeBtn(s,false),...(isPaper(s)?[(x=>(x.className='note8',x))(b('✎ 写字','写字',()=>writeOn(s)))]:[]),
       b('↑','往前移',()=>{moveItem(i,i-1);drawItems()},!i),b('↓','往后移',()=>{moveItem(i,i+1);drawItems()},i===gr.items.length-1),
       b('✕','拿掉',()=>{gr.items.splice(i,1);drawItems();drawPick()}));
     grip.onpointerdown=e=>{if(!e.isPrimary)return;e.preventDefault();grip.setPointerCapture(e.pointerId);li.classList.add('drag');
@@ -522,7 +522,7 @@ function turn(d){tools(false);const S=spreads(),t=S.findIndex(x=>x.includes(pl.i
 function tools(on){clearTimeout(hideT);$('tools').hidden=!on;if(on)hideT=setTimeout(()=>$('tools').hidden=true,5000)}
 const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
 async function full(on){const p=document.documentElement;try{await(on?(p.requestFullscreen||p.webkitRequestFullscreen).call(p):(document.exitFullscreen||document.webkitExitFullscreen).call(document));return true}catch{return false}}
-function stop(){inkMode(false);zoomTo(1);fingers.clear();pinch=pan=null;cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;$('lib').inert=false;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false)}
+function stop(){const back=pl?.back;inkMode(false);zoomTo(1);fingers.clear();pinch=pan=null;cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;$('lib').inert=!!gr;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false);back?.()}
 $('pBack').onclick=$('home').onclick=stop;$('pFull').hidden=standalone;
 $('pTwo').onclick=()=>{pref.set('two',two()?'0':'1');show();tools(true)};
 $('pFull').onclick=async()=>{const on=!fsEl();if(await full(on))pref.set('full',on?'1':'0');else toast('这里不能全屏');tools(true)};
@@ -541,9 +541,9 @@ const mid=()=>{const[a,b]=[...fingers.values()];return{x:(a[0]+b[0])/2,y:(a[1]+b
 $('pZoom').onclick=$('iZoom').onclick=()=>{const c=spreads().find(x=>x.includes(pl.i));if(zm.z>1)zoomTo(1);else{zoomTo(2,c.length>1?0:-$('sheets').offsetWidth/2,0);toast(touch?'用两根手指可以放大、缩小和移动':'用滚轮移动，按住 Ctrl 滚动可以缩放')}if(!ink)tools(true)};
 $('play').addEventListener('wheel',e=>{if(!pl||e.target.closest('.tools,#inkbar'))return;e.preventDefault();if(e.ctrlKey)zoomAt(zm.z*Math.exp(-e.deltaY/300),e.clientX,e.clientY);else if(zm.z>1)zoomTo(zm.z,zm.x-(e.shiftKey?e.deltaY:e.deltaX),zm.y-(e.shiftKey?0:e.deltaY))},{passive:false});
 let down=null;
-$('play').addEventListener('pointerdown',e=>{if(e.target.closest('.tools,#home,#inkbar,#staffGo')||!pl)return;
+$('play').addEventListener('pointerdown',e=>{if(e.target.closest('.tools,#home,#inkbar,#staffGo,#paperGo')||!pl)return;
   const pen=e.pointerType==='pen',hand=e.pointerType==='touch';
-  if(pen){fingers.clear();pinch=pan=null;penAt=Date.now()}
+  if(pen){penSeen();fingers.clear();pinch=pan=null;penAt=Date.now()}
   /* 笔正在写或刚写完时碰到的多半是手掌，不当作手势 */
   if(hand&&ink&&(cur?.pen||Date.now()-penAt<400))return;
   if(hand){fingers.set(e.pointerId,[e.clientX,e.clientY]);try{$('play').setPointerCapture(e.pointerId)}catch{}
@@ -600,6 +600,8 @@ function fitCv(c,r){const o=devicePixelRatio||1,d=Math.max(o,Math.min(o*zm.z,Mat
 function paint(){
   if(!pl)return;const c=spreads().find(x=>x.includes(pl.i));spots=[];inkCv.forEach(x=>x.style.display='none');
   c.forEach((j,k)=>{const p=pl.pages[j];if(!p.img.naturalWidth)return;const r=place(p.img);spots.push({...r,p});fitCv(inkCv[k],r);const x=inkCv[k].getContext('2d');for(const s of strokesOf(p.id))drawStroke(x,s,inkCv[k].width)});
+  /* 空白纸还没有写字时，画面上一直有个大按钮 */
+  const q=c.map(j=>pl.pages[j]).find(p=>isPaper(p.s));$('paperGo').hidden=ink||!q||!notes.has(q.id)||!!strokesOf(q.id).length;$('paperGo').classList.toggle('low',!$('staffGo').hidden);
   if(cur?.s)live();inkBar()}
 function live(){raf=0;const c=inkCv[2];if(!cur?.s){c.style.display='none';return}const spot=spots.find(s=>s.p===cur.spot.p);if(!spot)return;fitCv(c,spot);drawStroke(c.getContext('2d'),cur.s,c.width)}
 function inkBar(){
@@ -607,7 +609,7 @@ function inkBar(){
   $('iUndo').disabled=!undo.length;$('iRedo').disabled=!redo.length;$('iFinger').hidden=!touch;$('iFinger').setAttribute('aria-pressed',finger);
   $('iClear').disabled=!spots.some(s=>strokesOf(s.p.id).length)}
 function inkMode(on){
-  if(ink===on)return;if(!on)zoomTo(1);ink=on;$('inkbar').hidden=!on;$('play').classList.toggle('ink',on);if(on)tools(false);
+  if(ink===on)return;if(!on){zoomTo(1);if(loose)loose=finger=false}ink=on;$('inkbar').hidden=!on;$('play').classList.toggle('ink',on);if(on)tools(false);
   $('sheets').style.top=on?$('inkbar').offsetHeight+'px':'0';if(zm.z>1)zoomTo(zm.z,zm.x,zm.y);if(pl)show()}
 /* 改一页的笔记：旧的整份留着，撤销时放回去 */
 function setNote(p,after,log=true){
@@ -633,9 +635,18 @@ function inkUp(e,cancel){
   if(cancel){notes.set(p.id,c.before);paint();return true}
   if(c.s)setNote(p,[...strokesOf(p.id),c.s]);else{const a=strokesOf(p.id);if(a!==c.before){notes.set(p.id,c.before);setNote(p,a)}}
   if(!ink)inkMode(true);else paint();return true}
-$('pInk').onclick=()=>inkMode(true);$('iDone').onclick=()=>inkMode(false);
+$('pInk').onclick=()=>inkMode(true);$('iDone').onclick=()=>{inkMode(false);if(pl?.back)stop()};
+/* 空白纸上写字。这台设备还没有用过笔时，先让手指也能写；笔一碰到屏幕就改回只认笔，免得手掌留下痕迹 */
+let loose=false;
+const penSeen=()=>{if(pref.get('pen','0')!=='1')pref.set('pen','1');if(loose){loose=finger=false;inkBar()}};
+const isPaper=s=>!!s&&!s.music&&s.pages?.length===1&&s.pages[0].w===Music.W&&s.pages[0].h===Music.H&&/和弦/.test(s.tags||'');
+function write(){if(touch&&!finger&&pref.get('pen','0')!=='1')loose=finger=true;inkMode(true);toast(finger?'直接在纸上写，用笔或手指都可以。写完点“完成”':'直接在纸上写。写完点“完成”')}
+$('paperGo').onclick=write;
+/* 从编歌单进来写：写完回到编歌单，原来开着预览就回到预览 */
+function writeOn(s,from){const add=from?.add;if(from)closePeek();$('group').inert=true;play([s]);
+  pl.back=async()=>{$('group').inert=false;await saving;if(!gr)return;drawItems();if(from)openPeek(s,add)};write()}
 $('iBold').onclick=()=>{bold=!bold;pref.set('bold',bold?'1':'0');inkBar()};
-$('iFinger').onclick=()=>{finger=!finger;pref.set('finger',finger?'1':'0');inkBar()};
+$('iFinger').onclick=()=>{loose=false;finger=!finger;pref.set('finger',finger?'1':'0');inkBar()};
 $('iUndo').onclick=()=>swap(undo,redo,'before');$('iRedo').onclick=()=>swap(redo,undo,'after');
 $('iPrev').onclick=()=>turn(-1);$('iNext').onclick=()=>turn(1);
 $('iClear').onclick=async()=>{const l=[...new Map(spots.filter(s=>strokesOf(s.p.id).length).map(s=>[s.p.id,s.p])).values()];if(!l.length||!await ask(l.length>1?'清空这两页的笔记？可以用 ↶ 撤销。':'清空这一页的笔记？可以用 ↶ 撤销。','清空')||!pl)return;
