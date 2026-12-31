@@ -17,6 +17,9 @@ html,body{height:100%}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
 h1,h2,h3{line-height:1.25;margin:0;font-weight:700}
 button,input,select{font:inherit;color:inherit}
+/* iPadOS 26 起，装在桌面的 App 最上面会被系统盖一条模糊。最上面有一条固定的纯色元素，系统就改用纯色，不再模糊；background-clip 让它本身看不见，也不挡点按 */
+#edge{display:none}
+@supports(-webkit-touch-callout:none){@media(display-mode:standalone){#edge{display:block;position:fixed;top:0;left:0;right:0;height:12px;z-index:2147483647;pointer-events:none;background-color:#F5F2EE;-webkit-background-clip:text;background-clip:text}}}
 .sprite{position:absolute;width:0;height:0;overflow:hidden}
 .ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 button,.pick{min-height:var(--btn);padding:0 16px;border:1px solid var(--edge);border-radius:var(--r-btn);background:var(--surface);cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;font-weight:500}
@@ -263,8 +266,11 @@ dialog .list>*{width:100%}
 #recCount{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:3}#recCount[hidden]{display:none}
 #recCount b{display:grid;place-items:center;width:210px;height:210px;border-radius:50%;background:rgba(27,25,24,.86);color:#fff;font-size:130px;line-height:1;font-variant-numeric:tabular-nums;animation:countIn .25s ease-out}@keyframes countIn{from{transform:scale(1.25);opacity:.3}}
 #play #recPill{position:absolute;left:14px;bottom:12px;min-height:46px;padding:0 18px 0 14px;gap:9px;border-radius:var(--r-pill);font-size:15.5px;font-weight:600;font-variant-numeric:tabular-nums;z-index:3;touch-action:manipulation;box-shadow:0 3px 14px #0006}
+#play #recPill.tiny{left:0;bottom:10px;width:44px;min-height:60px;padding:0;gap:0;justify-content:flex-start;background:none;border:0;box-shadow:none;border-radius:0}
+#recPill.tiny .lb{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #play .tools #pPlay:disabled{background:#3A3735;border-color:#3A3735;color:#8A827C;opacity:1;cursor:default}
 #recPill i{width:13px;height:13px;border-radius:3px;background:currentColor;flex:none}#recPill.live i{border-radius:50%;background:#FF4B4B;animation:recBlink 1.4s infinite}@keyframes recBlink{50%{opacity:.35}}
+#recPill.tiny i{width:10px;height:44px;border-radius:0 8px 8px 0;animation:none}
 #more small{color:var(--soft);display:block;margin:12px 0 0;line-height:1.5}
 #verMsg{margin:0;text-align:center}#verMsg:empty{display:none}
 #word div,#rename div,#shift .field{margin-top:16px}

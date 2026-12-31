@@ -17,9 +17,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.23';
+const APP='1.24';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['谱子一打开就是最大的，不会再忽大忽小：点一下最上面，按钮会慢慢滑下来；5 秒不碰，或者往上滑，就收上去','点“录音”后，屏幕中间先倒数 3、2、1，再开始录','回放的声音更大、更清楚，以前录的也一样；在“回放”里可以关掉'];
+const NEWS=['去掉画面最上面那条模糊的地方','开始录音后，按钮会缩到左下角，只露一点红色，不挡谱子；点红色的地方它就出来，再点一下停止录音'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -576,7 +576,7 @@ $('tools').addEventListener('pointerdown',e=>{if(!toolsOn||!e.isPrimary)return;t
 $('tools').addEventListener('pointermove',e=>{if(slide?.id!==e.pointerId)return;const dx=e.clientX-slide.x,dy=e.clientY-slide.y;if(dy<-18&&-dy>Math.abs(dx)){slide=null;slidAt=Date.now();tools(false)}});
 for(const n of['pointerup','pointercancel'])addEventListener(n,()=>slide=null);
 $('tools').addEventListener('click',e=>{if(Date.now()-slidAt<500){e.preventDefault();e.stopPropagation()}},true);
-const bar=c=>document.querySelector('meta[name=theme-color]').content=c;
+const bar=c=>{document.querySelector('meta[name=theme-color]').content=c;$('edge').style.backgroundColor=c};
 const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
 async function full(on){const p=document.documentElement;try{await(on?(p.requestFullscreen||p.webkitRequestFullscreen).call(p):(document.exitFullscreen||document.webkitExitFullscreen).call(document));return true}catch{return false}}
 function stop(){noCount();if(R)stopRec();stopSound();lastHeard=null;const back=pl?.back;inkMode(false);zoomTo(1);fingers.clear();pinch=pan=null;cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;bar('#F5F2EE');$('lib').inert=!!gr;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false);back?.()}
@@ -919,7 +919,10 @@ const counting=()=>new Promise(ok=>{const b=$('recCount');let n=3,t;
   const end=v=>{clearInterval(t);b.hidden=true;count=null;pill();recBtns();ok(v)},draw=()=>b.replaceChildren(el('b',{textContent:n}));
   count=()=>end(false);b.hidden=false;draw();pill();recBtns();t=setInterval(()=>{if(--n)draw();else end(true)},1000)});
 const noCount=()=>count?.();
-function pill(){const b=$('recPill');b.hidden=!(R||heard||count);if(b.hidden)return;b.classList.toggle('live',!!R);
+/* 录的时候按钮缩到左边，只露一点红色，不挡谱；点一下出来，5 秒不碰又缩回去 */
+let pillOpen=false,pillAt=0,pillT;
+function pillShow(on){clearTimeout(pillT);pillOpen=on;pillAt=Date.now();if(on)pillT=setTimeout(()=>pillShow(false),5000);pill()}
+function pill(){const b=$('recPill');b.classList.toggle('tiny',!!R&&!pillOpen);b.hidden=!(R||heard||count);if(b.hidden)return;b.classList.toggle('live',!!R);
   lab(b,count?'取消录音':R?`停止录音 ${mmss((performance.now()-R.t0)/1000)}`:`停止播放 ${mmss(heard.a.currentTime)}`)}
 setInterval(()=>{if(R||heard)pill()},500);
 async function startRec(song){
@@ -937,7 +940,7 @@ async function startRec(song){
     m.ondataavailable=e=>{if(!e.data?.size)return;const secs=(performance.now()-me.t0)/1000,b=e.data;
       me.q=me.q.then(async()=>{if(me.bad)return;const buf=await b.arrayBuffer(),next={...me.rec,secs:me.secs??secs,size:me.rec.size+buf.byteLength};await recs.put(next,me.n,buf);me.n++;me.rec=next}).catch(e=>{me.bad=e;stopRec()})};
     m.onerror=()=>stopRec();for(const t of stream.getTracks())t.onended=()=>stopRec('麦克风被别的 App 用了，录音停在这里');
-    m.start(3000);me.t0=performance.now();R=me;pill();recBtns();tools(false);toast('开始录音了。请不要锁屏或切换到别的 App');
+    m.start(3000);me.t0=performance.now();R=me;pillShow(false);recBtns();tools(false);toast('开始录音了。要停止，点左下角的红色');
     navigator.wakeLock?.request('screen').then(l=>R===me?me.lock=l:l.release()).catch(()=>{})}
   catch(e){stream.getTracks().forEach(t=>t.stop());if(e)toast('录音没有开始，请再试一次')}
   micBusy=false}
@@ -1002,7 +1005,7 @@ const songNow=()=>scores.find(s=>s.id===pl.pages[pl.i].s.id)||pl.pages[pl.i].s;
 $('pRec').onclick=async()=>{if(count)return noCount();if(R)return stopRec();await ending;if(pl)startRec(songNow())};
 $('pPlay').onclick=()=>{if(!pl)return;recSong=songNow();$('recTitle').textContent=`《${recSong.title||'未命名'}》的录音`;$('recList').replaceChildren();$('recInfo').textContent='';$('recs').showModal();drawRecs()};
 $('recClose').onclick=()=>$('recs').close();
-$('recPill').onclick=()=>count?noCount():R?stopRec():stopSound();
+$('recPill').onclick=()=>{if(count)return noCount();if(!R)return stopSound();if(!pillOpen)return pillShow(true);/* 连点两下不算停 */if(Date.now()-pillAt>400)stopRec()};
 
 /* ---------- 备份与恢复 ---------- */
 /* 改过或后来导入的都算还没备份。1.19 以前导入的没有记时间，用加进来的时间 */
