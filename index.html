@@ -126,6 +126,7 @@
     <button id="iUndo" aria-label="撤销"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button><button id="iRedo" aria-label="重做"><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button>
     <button id="iZoom"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg><span class="lb">放大</span></button><button id="iClear">清空本页</button><button id="iFinger" aria-pressed="false">手指也能写</button>
     <button id="iPrev" aria-label="上一页"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button><button id="iNext" aria-label="下一页"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+  <div id="recCount" role="status" hidden></div>
   <button id="recPill" hidden><i></i><span class="lb"></span></button>
   <div id="num"></div>
 </section>
@@ -142,7 +143,7 @@
 <div id="toast" role="status" hidden></div>
 <dialog id="ask"><p id="askText"></p><div><button id="askNo">取消</button><button id="askYes" class="main"></button></div></dialog>
 
-<dialog id="recs"><h2 id="recTitle" tabindex="-1" autofocus></h2><ul id="recList"></ul><small id="recInfo" role="status"></small><div><button id="recClose">关闭</button></div></dialog>
+<dialog id="recs"><h2 id="recTitle" tabindex="-1" autofocus></h2><ul id="recList"></ul><label id="recFxBox"><input type="checkbox" id="recFx" checked>播放时加大声音</label><small id="recInfo" role="status"></small><div><button id="recClose">关闭</button></div></dialog>
 
 <dialog id="news"><h2>更新完成</h2><p id="newsVer"></p><h3>这次更新的内容</h3><ul id="newsList"></ul><div><button class="main" id="newsOk">好</button></div></dialog>
 

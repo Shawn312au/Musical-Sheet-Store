@@ -17,9 +17,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.22';
+const APP='1.23';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['“录音”和“回放”分成两个按钮了：点“录音”马上开始录，再点一下就停','“回放”是红色，表示这首歌有录音；灰色表示还没有录音，点了没有反应'];
+const NEWS=['谱子一打开就是最大的，不会再忽大忽小：点一下最上面，按钮会慢慢滑下来；5 秒不碰，或者往上滑，就收上去','点“录音”后，屏幕中间先倒数 3、2、1，再开始录','回放的声音更大、更清楚，以前录的也一样；在“回放”里可以关掉'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -71,7 +71,7 @@ function news(){if(pref.get('seen','')===APP)return;pref.set('seen',APP);if(!sco
   $('newsVer').textContent='现在是 v'+APP;$('newsList').replaceChildren(...NEWS.map(textContent=>el('li',{textContent})));$('news').showModal()}
 $('newsOk').onclick=()=>$('news').close();
 /* 网页 App 不能真的关掉自己，重新载入的效果一样 */
-function update(){if(bulking||packing||reading)return toast('正在处理谱子，请等做完再更新');if(R)return toast('正在录音，请先停下来');$('updating').hidden=false;setTimeout(()=>location.reload(),900)}
+function update(){if(bulking||packing||reading)return toast('正在处理谱子，请等做完再更新');if(R||count)return toast('正在录音，请先停下来');$('updating').hidden=false;setTimeout(()=>location.reload(),900)}
 /* 自动检查：打开时、回到 App 时、连上网络时、开着时每 30 分钟。had：这个画面是不是由已存好的 App 打开的（第一次安装不算更新） */
 let had=false,fresh=false,asked=false,checking=null,lastCheck=0;
 const within=(p,ms)=>Promise.race([p,new Promise((_,j)=>setTimeout(j,ms))]);
@@ -564,15 +564,22 @@ function show(){
   $('staffGo').hidden=!st||ink||!!scores.find(s=>s.id===st.s.id)?.music?.items.length;paint()}
 function turn(d){tools(false);const S=spreads(),t=S.findIndex(x=>x.includes(pl.i))+d;
   if(t>=S.length)return toast(pl.name?'歌单弹完了':'已经是最后一页');if(t<0)return toast('已经是第一页');pl.i=S[t][0];zoomTo(1);show()}
-/* 工具栏打开时，谱面让到它下面，不会被盖住。正在写字或缩放时先不收，免得谱面移动 */
-function tools(on){clearTimeout(hideT);$('tools').hidden=!on;lay();const hide=()=>{if(cur||pinch||pan)hideT=setTimeout(hide,800);else tools(false)};if(on)hideT=setTimeout(hide,5000)}
+/* 谱面一直是最大的：工具栏从上面滑下来盖住一小部分，5 秒没碰就滑上去。只有写笔记时谱面才让到笔记栏下面，不然最上面写不到 */
+let toolsOn=false;
+function tools(on){clearTimeout(hideT);toolsOn=on;$('tools').classList.toggle('up',!on);$('tools').inert=!on;lay();const hide=()=>{if(cur||pinch||pan)hideT=setTimeout(hide,800);else tools(false)};if(on)hideT=setTimeout(hide,5000)}
 function lay(){
-  const b=$('sheets'),was=b.offsetTop,t=ink?$('inkbar').offsetHeight:$('tools').hidden?0:$('tools').offsetHeight;b.classList.toggle('in',!ink&&!$('tools').hidden);if(t===was)return;
+  const b=$('sheets'),was=b.offsetTop,t=ink?$('inkbar').offsetHeight:0;if(t===was)return;
   b.style.top=t+'px';if(zm.z>1)zoomTo(zm.z,zm.x,zm.y+was-t);if(pl)paint()}
+/* 在工具栏上往上滑，马上收起来；滑的时候碰到的按钮不算点 */
+let slide=null,slidAt=0;
+$('tools').addEventListener('pointerdown',e=>{if(!toolsOn||!e.isPrimary)return;tools(true);slide={id:e.pointerId,x:e.clientX,y:e.clientY}});
+$('tools').addEventListener('pointermove',e=>{if(slide?.id!==e.pointerId)return;const dx=e.clientX-slide.x,dy=e.clientY-slide.y;if(dy<-18&&-dy>Math.abs(dx)){slide=null;slidAt=Date.now();tools(false)}});
+for(const n of['pointerup','pointercancel'])addEventListener(n,()=>slide=null);
+$('tools').addEventListener('click',e=>{if(Date.now()-slidAt<500){e.preventDefault();e.stopPropagation()}},true);
 const bar=c=>document.querySelector('meta[name=theme-color]').content=c;
 const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
 async function full(on){const p=document.documentElement;try{await(on?(p.requestFullscreen||p.webkitRequestFullscreen).call(p):(document.exitFullscreen||document.webkitExitFullscreen).call(document));return true}catch{return false}}
-function stop(){if(R)stopRec();stopSound();lastHeard=null;const back=pl?.back;inkMode(false);zoomTo(1);fingers.clear();pinch=pan=null;cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;bar('#F5F2EE');$('lib').inert=!!gr;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false);back?.()}
+function stop(){noCount();if(R)stopRec();stopSound();lastHeard=null;const back=pl?.back;inkMode(false);zoomTo(1);fingers.clear();pinch=pan=null;cur=null;due();pl?.pages.forEach(({img:m})=>m.src&&URL.revokeObjectURL(m.src));pl=null;$('play').hidden=true;bar('#F5F2EE');$('lib').inert=!!gr;$('sheets').replaceChildren();clearTimeout(hideT);if(fsEl())full(false);back?.()}
 $('pBack').onclick=$('home').onclick=stop;$('pFull').hidden=standalone;
 $('pTwo').onclick=()=>{pref.set('two',two()?'0':'1');show();tools(true)};
 $('pFull').onclick=async()=>{const on=!fsEl();if(await full(on))pref.set('full',on?'1':'0');else toast('这里不能全屏');tools(true)};
@@ -615,11 +622,11 @@ $('play').addEventListener('pointerup',e=>{if(lift(e)){down=null;return}if(cur){
   if(!down||!pl||!e.isPrimary)return;const dx=e.clientX-down[0],dy=e.clientY-down[1];down=null;
   if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy))return turn(dx<0?1:-1);
   if(Math.hypot(dx,dy)>45)return;
-  if(e.clientY<innerHeight*.14)return tools($('tools').hidden);
+  if(e.clientY<Math.max(innerHeight*.14,toolsOn?$('tools').offsetHeight+60:0))return tools(!toolsOn);
   turn(e.clientX<innerWidth*.3?-1:1)});
 addEventListener('keydown',e=>{if(!pl||mu||document.querySelector('dialog[open]'))return;
   const d={ArrowRight:1,ArrowDown:1,PageDown:1,' ':1,Enter:1,ArrowLeft:-1,ArrowUp:-1,PageUp:-1}[e.key];
-  if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button')&&!$('tools').hidden)return;
+  if((e.key===' '||e.key==='Enter')&&e.target.closest?.('button')&&(toolsOn||e.target.id==='recPill'))return;
   if(d){e.preventDefault();if(!e.repeat)turn(d)}else if(e.key==='Escape')ink?inkMode(false):stop()});
 addEventListener('resize',()=>{if(!pl)return;zoomTo(1);lay();show()});
 
@@ -906,9 +913,14 @@ const recs={
   ofSong:async sid=>(await recs.all()).filter(r=>r.sid===sid)};
 const mmss=s=>{s=Math.max(0,Math.round(s||0));return`${s/60|0}:${String(s%60).padStart(2,'0')}`},mb=n=>n<1e5?'不到 0.1 MB':n<1e9?`${(n/1e6).toFixed(1)} MB`:`${(n/1e9).toFixed(1)} GB`;
 /* R 是正在录的那一段；heard 是正在播的那一段 */
-let R=null,micBusy=false,heard=null;
-function pill(){const b=$('recPill');b.hidden=!(R||heard);if(b.hidden)return;b.classList.toggle('live',!!R);
-  lab(b,R?`停止录音 ${mmss((performance.now()-R.t0)/1000)}`:`停止播放 ${mmss(heard.a.currentTime)}`)}
+let R=null,micBusy=false,heard=null,count=null;
+/* 倒数 3、2、1，给弹琴的人准备；数完回 true，中途取消回 false */
+const counting=()=>new Promise(ok=>{const b=$('recCount');let n=3,t;
+  const end=v=>{clearInterval(t);b.hidden=true;count=null;pill();recBtns();ok(v)},draw=()=>b.replaceChildren(el('b',{textContent:n}));
+  count=()=>end(false);b.hidden=false;draw();pill();recBtns();t=setInterval(()=>{if(--n)draw();else end(true)},1000)});
+const noCount=()=>count?.();
+function pill(){const b=$('recPill');b.hidden=!(R||heard||count);if(b.hidden)return;b.classList.toggle('live',!!R);
+  lab(b,count?'取消录音':R?`停止录音 ${mmss((performance.now()-R.t0)/1000)}`:`停止播放 ${mmss(heard.a.currentTime)}`)}
 setInterval(()=>{if(R||heard)pill()},500);
 async function startRec(song){
   if(R||micBusy)return;if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return toast('这里不能录音，请把 iPad 更新到较新的系统');
@@ -917,7 +929,8 @@ async function startRec(song){
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
   catch(e){micBusy=false;return toast(e?.name==='NotAllowedError'?'没有得到麦克风的允许。请关掉 App 重新打开，再点录音，选“允许”':e?.name==='NotFoundError'?'找不到麦克风':'麦克风打不开，可能别的 App 正在用')}
   try{
-    if(!pl)throw 0;
+    if(!pl||document.hidden)throw 0;tools(false);if(!await counting())throw 0;
+    if(!pl||stream.getTracks().some(t=>t.readyState!=='live'))throw 1;
     const type=['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(t=>MediaRecorder.isTypeSupported(t)),m=new MediaRecorder(stream,{...(type?{mimeType:type}:{}),audioBitsPerSecond:128000}),d=new Date(),now=+d;
     const me={m,stream,n:0,t0:0,q:Promise.resolve(),bad:null,rec:{id:crypto.randomUUID(),sid:song.id,name:`${d.getMonth()+1}月${d.getDate()}日 ${d.toTimeString().slice(0,5)}`,at:now,saved:now,secs:0,size:0,type:(m.mimeType||type||'audio/mp4').split(';')[0],done:false}};
     me.end=new Promise(r=>m.onstop=r);
@@ -939,16 +952,39 @@ function stopRec(msg){
     else{try{await recs.put({...me.rec,secs:me.secs,saved:Date.now(),done:true})}catch(e){me.bad||=e}
       toast(me.bad?`${isFull(me.bad)?'iPad 空间满了':'储存出错'}，只存到 ${mmss(me.rec.secs)}`:`${msg||'录音已保存'}（${mmss(me.secs)}）`)}
     ending=null;recLoad();if($('recs').open)drawRecs()})()}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&R)stopRec('离开了 App，录音停在这里，已经保存')});
-addEventListener('pagehide',()=>{if(R)stopRec()});
-function stopSound(){if(!heard)return;const s=heard;heard=null;s.a.pause();URL.revokeObjectURL(s.u);s.a.removeAttribute('src');pill();if($('recs').open)drawRecs()}
-let lastHeard=null;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)noCount();if(document.hidden&&R)stopRec('离开了 App，录音停在这里，已经保存')});
+addEventListener('pagehide',()=>{noCount();if(R)stopRec()});
+/* 录过音以后，iPad 可能还停在“通话”的声音模式，放出来又小又闷；播放前要换成“播放”模式，播完换回来才能再录 */
+const sess=t=>{try{if(navigator.audioSession)navigator.audioSession.type=t}catch{}};
+function stopSound(){if(!heard)return;const s=heard;heard=null;clearTimeout(s.t);s.a.pause();URL.revokeObjectURL(s.u);s.a.removeAttribute('src');s.fx?.forEach(n=>n.disconnect());actx?.suspend().catch(()=>{});sess('auto');pill();if($('recs').open)drawRecs()}
+/* 播放时加大声音：减一点低音、提一点高音，按这一段的大小放大，最后压住太响的地方免得破音。只改播放，录音文件不动 */
+let lastHeard=null,actx=null,rawPlay=false;const louds=new Map();
+const fxOn=()=>pref.get('recfx','1')==='1';
+function fxSet(s,quick){if(!s.fx)return;const on=fxOn(),t=actx.currentTime,go=(p,v)=>p.setTargetAtTime(v,t,quick?.01:.15),[,low,high,vol]=s.fx;go(low.gain,on?-3:0);go(high.gain,on?6:0);go(vol.gain,on?louds.get(s.id)?.gain??2.5:1)}
+function fxMake(s){
+  const src=actx.createMediaElementSource(s.a),low=actx.createBiquadFilter(),high=actx.createBiquadFilter(),vol=actx.createGain(),cap=actx.createDynamicsCompressor(),see=actx.createAnalyser();
+  low.type='lowshelf';low.frequency.value=220;high.type='highshelf';high.frequency.value=2500;
+  cap.threshold.value=-6;cap.knee.value=3;cap.ratio.value=20;cap.attack.value=.002;cap.release.value=.2;
+  s.fx=[src,low,high,vol,cap,see];s.fx.reduce((a,b)=>(a.connect(b),b)).connect(actx.destination);fxSet(s,true)}
+/* 量一量这一段有多响：每 0.1 秒算一次，取比较响的部分。太长的只量开头几分钟 */
+async function loudness(id,b){
+  if(louds.has(id))return;const o=new OfflineAudioContext(1,8,8000),x=(await o.decodeAudioData(await(b.size>8e6?b.slice(0,6e6):b).arrayBuffer())).getChannelData(0),l=[];
+  for(let i=0;i+800<=x.length;i+=800){let q=0;for(let j=i;j<i+800;j++)q+=x[j]*x[j];l.push(Math.sqrt(q/800))}
+  if(!l.length)return;l.sort((a,b)=>a-b);const v=l[Math.floor((l.length-1)*.95)];louds.set(id,{v,gain:Math.min(12,Math.max(1,.16/Math.max(v,1e-5)))})}
 async function playRec(rec){
-  if(heard?.id===rec.id)return stopSound();stopSound();if(R)return toast('正在录音，先停下来再听');
+  if(heard?.id===rec.id)return stopSound();stopSound();if(R||count)return toast('正在录音，先停下来再听');
   /* 读好的声音留着：iPad 要点按后马上播才肯出声，读得慢的话再点一次就行 */
-  const a=new Audio(),me=heard={id:rec.id,a,u:''};
-  try{const b=lastHeard?.id===rec.id?lastHeard.b:await recs.blob(rec);lastHeard={id:rec.id,b};if(heard!==me)return;me.u=a.src=URL.createObjectURL(b);a.onended=()=>heard===me&&stopSound();await a.play();pill();if($('recs').open)drawRecs()}
+  const a=new Audio(),me=heard={id:rec.id,a,u:''};sess('playback');let ready=null;
+  if(!rawPlay)try{actx||=new AudioContext();ready=actx.resume()}catch{}
+  try{const b=lastHeard?.id===rec.id?lastHeard.b:await recs.blob(rec);lastHeard={id:rec.id,b};if(heard!==me)return;
+    /* 声音处理没有准备好，就照原来的放，不能没声音 */
+    if(ready){await Promise.race([ready.catch(()=>{}),new Promise(r=>setTimeout(r,500))]);if(heard!==me)return;if(actx.state==='running')try{fxMake(me)}catch{}}
+    me.u=a.src=URL.createObjectURL(b);a.onended=()=>heard===me&&stopSound();await a.play();pill();if($('recs').open)drawRecs();
+    if(me.fx){loudness(rec.id,b).catch(()=>{}).then(()=>heard===me&&fxSet(me));
+      /* 万一这台 iPad 处理后没有声音，以后就不处理 */
+      let top=0,n=0;const buf=new Uint8Array(2048),look=()=>{if(heard!==me)return;me.fx[5].getByteTimeDomainData(buf);for(const v of buf)top=Math.max(top,Math.abs(v-128));if(top>1)return;if(++n<20||a.currentTime<1.5)return me.t=setTimeout(look,150);if(louds.get(rec.id)?.v>.003){rawPlay=true;stopSound();toast('请再点一次播放')}};look()}}
   catch(e){if(heard===me){stopSound();toast(e?.code==='missing'?'这一段没有声音':'播放不了，请再点一次')}}}
+$('recFx').checked=fxOn();$('recFx').onchange=()=>{pref.set('recfx',$('recFx').checked?'1':'0');if(heard)fxSet(heard)};
 let recSong=null;
 async function drawRecs(){
   const s=recSong;if(!s)return;let l;try{l=await recs.all()}catch(e){$('recList').replaceChildren();return $('recInfo').textContent='打不开录音，请关掉 App 重新打开'}
@@ -960,13 +996,13 @@ async function drawRecs(){
   $('recInfo').textContent=(mine.length?'':'这首歌还没有录音。')+(l.length?`全部歌一共 ${l.length} 段录音，用了 ${mb(l.reduce((a,r)=>a+r.size,0))}。`:'')}
 const ext=r=>/mp4|aac/.test(r.type)?'m4a':/webm/.test(r.type)?'webm':'audio';
 /* 录音和回放是两个按钮：回放红色表示这首歌有录音，灰色表示没有，不能点 */
-function recBtns(){if(!pl)return;const id=pl.pages[pl.i].s.id,n=recAll.filter(r=>r.sid===id&&r.id!==R?.rec.id).length;lab($('pRec'),R?'停止录音':'录音');$('pPlay').disabled=!n;$('pPlay').classList.toggle('main',!!n);lab($('pPlay'),n?`回放（${n}）`:'回放')}
+function recBtns(){if(!pl)return;const id=pl.pages[pl.i].s.id,n=recAll.filter(r=>r.sid===id&&r.id!==R?.rec.id).length;lab($('pRec'),count?'取消录音':R?'停止录音':'录音');$('pPlay').disabled=!n;$('pPlay').classList.toggle('main',!!n);lab($('pPlay'),n?`回放（${n}）`:'回放')}
 const recLoad=()=>recs.all().then(l=>{recAll=l;recBtns()}).catch(()=>{});
 const songNow=()=>scores.find(s=>s.id===pl.pages[pl.i].s.id)||pl.pages[pl.i].s;
-$('pRec').onclick=async()=>{if(R)return stopRec();await ending;if(pl)startRec(songNow())};
+$('pRec').onclick=async()=>{if(count)return noCount();if(R)return stopRec();await ending;if(pl)startRec(songNow())};
 $('pPlay').onclick=()=>{if(!pl)return;recSong=songNow();$('recTitle').textContent=`《${recSong.title||'未命名'}》的录音`;$('recList').replaceChildren();$('recInfo').textContent='';$('recs').showModal();drawRecs()};
 $('recClose').onclick=()=>$('recs').close();
-$('recPill').onclick=()=>R?stopRec():stopSound();
+$('recPill').onclick=()=>count?noCount():R?stopRec():stopSound();
 
 /* ---------- 备份与恢复 ---------- */
 /* 改过或后来导入的都算还没备份。1.19 以前导入的没有记时间，用加进来的时间 */
@@ -980,7 +1016,7 @@ function drawDue(){const n=pending(scores),g=pending(groups),t=lastBackup(),r=wi
   $('bInfo').textContent=t?`上次备份：${new Date(t).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'})}`:'还没有备份过。'}
 let packing=false;
 async function backup(part){
-  if(packing)return;if(R)return toast('正在录音，请先停下来');if(!scores.length)return toast('谱库是空的');
+  if(packing)return;if(R||count)return toast('正在录音，请先停下来');if(!scores.length)return toast('谱库是空的');
   if($('more').open)$('more').close();packing=true;$('dueGo').disabled=true;const at=Date.now();
   try{await saving;const since=lastBackup(),list=part?scores.filter(changed):scores,sets=part?groups.filter(changed):groups,rs=withRecs(),mineRecs=rs?(l=>part?recNew(l):l)((await recs.all()).filter(r=>r.size)):[];
     if(mineRecs.reduce((a,r)=>a+r.size,0)>15e8){packing=false;$('dueGo').disabled=false;return tell('录音超过 1.5 GB，一个备份文件放不下。请先导出或删掉一些录音，或在“备份”里关掉“连录音一起备份”。')}

@@ -195,17 +195,18 @@ main{padding:0 var(--pad) 60px}
 #play{position:fixed;inset:0;z-index:20;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
 #sheets{position:absolute;inset:0;transform-origin:0 0}
 #sheets canvas,.shade{position:absolute;pointer-events:none}
-#sheets.in img{top:22px;height:calc(100% - 52px)}
 .fold{position:absolute;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(40,30,25,.13))}
 .shade{background:#fff;box-shadow:0 2px 6px #0006,0 10px 34px #0008}
 #play img{position:absolute;top:0;height:100%;object-fit:contain;opacity:0;pointer-events:none}
 #play img.on{opacity:1}
-#play .tools{position:absolute;inset:0 0 auto;background:var(--night);display:flex;flex-wrap:wrap;gap:7px;align-items:center;padding:7px 16px;z-index:2;touch-action:manipulation}
+#play .tools.up{transform:translateY(-102%);visibility:hidden;box-shadow:none;transition:transform .45s ease-in,visibility 0s .45s}
+@media(prefers-reduced-motion:reduce){#play .tools,#play .tools.up{transition:none}}
+#play .tools{transition:transform .45s ease-out;box-shadow:0 4px 18px #0007;position:absolute;inset:0 0 auto;background:var(--night);display:flex;flex-wrap:wrap;gap:7px;align-items:center;padding:7px 16px;z-index:2;touch-action:none}
 #play .tools h2 i{font-style:normal;font-weight:400;color:#6d6560}
 #play .tools h2{font-size:17px;font-weight:600;flex:1 1 120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #play .tools>button{min-height:40px;padding:0 14px;font-size:14.5px;font-weight:600}
 #play .tools #pBack{background:none;border-color:transparent;color:var(--pink);padding:0 12px 0 0;font-size:16px;font-weight:600}
-#jump{display:flex;gap:8px;overflow-x:auto;flex:1 1 100%;padding-bottom:3px;scrollbar-width:none}
+#jump{touch-action:pan-x;display:flex;gap:8px;overflow-x:auto;flex:1 1 100%;padding-bottom:3px;scrollbar-width:none}
 #jump::-webkit-scrollbar{display:none}
 #play #jump button{flex:none;min-height:38px;max-width:240px;border-radius:var(--r-pill);padding:0 14px 0 6px;font-size:13.5px;gap:8px}
 #jump .n{flex:none;min-width:25px;height:25px;border-radius:var(--r-pill);background:#38332f;color:#cfc7c1;display:grid;place-items:center;font-size:12.5px;padding:0 6px;font-variant-numeric:tabular-nums}
@@ -258,7 +259,9 @@ dialog .list>*{width:100%}
 #recs{max-width:560px}#recs h2{overflow-wrap:anywhere}
 #recList{list-style:none;margin:0;padding:0;max-height:42vh;overflow:auto}#recList li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
 #recList p{margin:0;flex:1 1 150px;min-width:0}#recList b,#recList small{display:block;overflow-wrap:anywhere}#recList span{display:flex;gap:6px}#recList button{min-height:40px;padding:0 12px;font-size:14px}#recs small{color:var(--soft)}
-#recs>div{margin-top:14px}
+#recs>div{margin-top:14px}#recFxBox{display:flex;gap:10px;align-items:center;min-height:44px;border-top:1px solid var(--line)}#recFx{width:22px;height:22px;flex:none;margin:0;accent-color:var(--wine)}
+#recCount{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:3}#recCount[hidden]{display:none}
+#recCount b{display:grid;place-items:center;width:210px;height:210px;border-radius:50%;background:rgba(27,25,24,.86);color:#fff;font-size:130px;line-height:1;font-variant-numeric:tabular-nums;animation:countIn .25s ease-out}@keyframes countIn{from{transform:scale(1.25);opacity:.3}}
 #play #recPill{position:absolute;left:14px;bottom:12px;min-height:46px;padding:0 18px 0 14px;gap:9px;border-radius:var(--r-pill);font-size:15.5px;font-weight:600;font-variant-numeric:tabular-nums;z-index:3;touch-action:manipulation;box-shadow:0 3px 14px #0006}
 #play .tools #pPlay:disabled{background:#3A3735;border-color:#3A3735;color:#8A827C;opacity:1;cursor:default}
 #recPill i{width:13px;height:13px;border-radius:3px;background:currentColor;flex:none}#recPill.live i{border-radius:50%;background:#FF4B4B;animation:recBlink 1.4s infinite}@keyframes recBlink{50%{opacity:.35}}
