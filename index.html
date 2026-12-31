@@ -118,7 +118,7 @@
   <button id="staffGo" class="main" hidden><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>点音符</button>
   <button id="paperGo" class="main" hidden><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>写字</button>
   <div class="tools" id="tools"><button id="pBack"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>返回</button><h2 id="pTitle"></h2>
-    <button id="pMusic" class="main" hidden><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>点音符</button><button id="pInk"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>写笔记</button><button id="pRec"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>录音</button><button id="pZoom"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg><span class="lb">放大</span></button><button id="pTwo"><svg class="ic" aria-hidden="true"><use href="#i-two"/></svg>横屏双页</button><button id="pFull"><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg>全屏</button><button id="pPdf"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span class="lb">下载 PDF</span></button><div id="jump"></div></div>
+    <button id="pMusic" class="main" hidden><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>点音符</button><button id="pInk"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>写笔记</button><button id="pRec" class="main"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg><span class="lb">录音</span></button><button id="pPlay" disabled><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span class="lb">回放</span></button><button id="pZoom"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg><span class="lb">放大</span></button><button id="pTwo"><svg class="ic" aria-hidden="true"><use href="#i-two"/></svg>横屏双页</button><button id="pFull"><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg>全屏</button><button id="pPdf"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span class="lb">下载 PDF</span></button><div id="jump"></div></div>
   <div id="inkbar" role="toolbar" aria-label="笔记工具" hidden>
     <button class="main" id="iDone">完成</button><button id="iMusic" class="note8" hidden><svg class="ic" aria-hidden="true"><use href="#i-music"/></svg>点音符</button>
     <span id="iTools"></span>
@@ -142,7 +142,7 @@
 <div id="toast" role="status" hidden></div>
 <dialog id="ask"><p id="askText"></p><div><button id="askNo">取消</button><button id="askYes" class="main"></button></div></dialog>
 
-<dialog id="recs"><h2 id="recTitle" tabindex="-1" autofocus></h2><button class="main" id="recGo"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>开始录音</button><p class="hint">录的时候可以翻页和写笔记，不要锁屏或切换到别的 App。戴耳机弹电钢琴会录不到琴声。</p><ul id="recList"></ul><small id="recInfo" role="status"></small><div><button id="recClose">关闭</button></div></dialog>
+<dialog id="recs"><h2 id="recTitle" tabindex="-1" autofocus></h2><ul id="recList"></ul><small id="recInfo" role="status"></small><div><button id="recClose">关闭</button></div></dialog>
 
 <dialog id="news"><h2>更新完成</h2><p id="newsVer"></p><h3>这次更新的内容</h3><ul id="newsList"></ul><div><button class="main" id="newsOk">好</button></div></dialog>
 

@@ -17,9 +17,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.21';
+const APP='1.22';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['可以录音了：打开一首歌，点最上面，再点“录音”，一边弹一边录','每首歌可以存很多段，能播放、改名、导出和删除','录音默认不放进备份；要的话，在“备份”里打开“连录音一起备份”'];
+const NEWS=['“录音”和“回放”分成两个按钮了：点“录音”马上开始录，再点一下就停','“回放”是红色，表示这首歌有录音；灰色表示还没有录音，点了没有反应'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -536,7 +536,7 @@ function play(list,name){
   pages.forEach(p=>store.bytes(p.id).then(b=>{if(pl===me){p.img.onload=()=>pl===me&&paint();p.img.src=URL.createObjectURL(b)}},()=>pl===me&&toast(`《${p.s.title}》第 ${p.j+1} 页打不开，请从备份恢复`)));
   const go=(i,n,t,l)=>el('button',{ariaLabel:l,onclick:()=>{pl.i=i;zoomTo(1);show();tools(true)}},el('span',{className:'n',textContent:n}),...(t?[el('span',{className:'lb',textContent:t})]:[]));
   $('jump').replaceChildren(...(name?list.map((s,n)=>go(pages.findIndex(p=>p.n===n),n+1,s.title||'未命名',`跳到第 ${n+1} 首 ${s.title}`)):pages.map((_,i)=>go(i,i+1,'',`跳到第 ${i+1} 页`))));
-  $('jump').hidden=$('jump').children.length<2;$('play').hidden=false;$('lib').inert=true;bar('#1B1918');show();tools(true);
+  $('jump').hidden=$('jump').children.length<2;$('play').hidden=false;$('lib').inert=true;bar('#1B1918');show();tools(true);recLoad();
   if(!standalone&&pref.get('full','0')==='1')full(true);awake()}
 /* 只要 App 开着就不熄屏；有些浏览器要先点一下屏幕才允许，切走再回来要重新申请 */
 let waking=false;
@@ -559,7 +559,7 @@ function show(){
   $('pTitle').replaceChildren(a.s.title,...(a.n===z.n?[]:[el('i',{textContent:' ｜ '}),z.s.title]));
   $('num').textContent=pl.name?`第 ${span(a.n,z.n)} / ${pl.list.length} 首`+(a.n===z.n&&a.s.pages.length>1?`，${span(a.j,z.j)} / ${a.s.pages.length} 页`:''):`${span(c[0],c[c.length-1])} / ${P.length}`;
   [...$('jump').children].forEach((b,j)=>{const on=pl.name?j>=a.n&&j<=z.n:c.includes(j);b.setAttribute('aria-pressed',on);b.classList.toggle('next',j===(pl.name?z.n:c[c.length-1])+1);if(on)b.scrollIntoView({block:'nearest',inline:'nearest'})});
-  $('pTwo').setAttribute('aria-pressed',two());const st=staffOn();$('pMusic').hidden=$('iMusic').hidden=!st;
+  recBtns();$('pTwo').setAttribute('aria-pressed',two());const st=staffOn();$('pMusic').hidden=$('iMusic').hidden=!st;
   /* 五线谱还没有音符时，画面上一直有个大按钮；有了音符就收进工具栏，不挡着谱 */
   $('staffGo').hidden=!st||ink||!!scores.find(s=>s.id===st.s.id)?.music?.items.length;paint()}
 function turn(d){tools(false);const S=spreads(),t=S.findIndex(x=>x.includes(pl.i))+d;
@@ -924,21 +924,21 @@ async function startRec(song){
     m.ondataavailable=e=>{if(!e.data?.size)return;const secs=(performance.now()-me.t0)/1000,b=e.data;
       me.q=me.q.then(async()=>{if(me.bad)return;const buf=await b.arrayBuffer(),next={...me.rec,secs:me.secs??secs,size:me.rec.size+buf.byteLength};await recs.put(next,me.n,buf);me.n++;me.rec=next}).catch(e=>{me.bad=e;stopRec()})};
     m.onerror=()=>stopRec();for(const t of stream.getTracks())t.onended=()=>stopRec('麦克风被别的 App 用了，录音停在这里');
-    m.start(3000);me.t0=performance.now();R=me;$('recs').close();pill();tools(false);
+    m.start(3000);me.t0=performance.now();R=me;pill();recBtns();tools(false);toast('开始录音了。请不要锁屏或切换到别的 App');
     navigator.wakeLock?.request('screen').then(l=>R===me?me.lock=l:l.release()).catch(()=>{})}
   catch(e){stream.getTracks().forEach(t=>t.stop());if(e)toast('录音没有开始，请再试一次')}
   micBusy=false}
 let ending=null;
 /* 停下来并存好；说明是为什么停的 */
 function stopRec(msg){
-  if(!R)return ending||Promise.resolve();const me=R;R=null;me.secs=(performance.now()-me.t0)/1000;pill();
+  if(!R)return ending||Promise.resolve();const me=R;R=null;me.secs=(performance.now()-me.t0)/1000;pill();recBtns();
   return ending=(async()=>{
     try{if(me.m.state!=='inactive')me.m.stop();await Promise.race([me.end,new Promise(r=>setTimeout(r,3000))])}catch{}
     me.stream.getTracks().forEach(t=>{t.onended=null;t.stop()});me.lock?.release().catch(()=>{});await me.q;
     if(!me.n)toast(me.bad?'录音没有存好：'+(isFull(me.bad)?'iPad 空间满了':'请再试一次'):'没有录到声音，请再试一次');
     else{try{await recs.put({...me.rec,secs:me.secs,saved:Date.now(),done:true})}catch(e){me.bad||=e}
       toast(me.bad?`${isFull(me.bad)?'iPad 空间满了':'储存出错'}，只存到 ${mmss(me.rec.secs)}`:`${msg||'录音已保存'}（${mmss(me.secs)}）`)}
-    ending=null;if($('recs').open)drawRecs()})()}
+    ending=null;recLoad();if($('recs').open)drawRecs()})()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&R)stopRec('离开了 App，录音停在这里，已经保存')});
 addEventListener('pagehide',()=>{if(R)stopRec()});
 function stopSound(){if(!heard)return;const s=heard;heard=null;s.a.pause();URL.revokeObjectURL(s.u);s.a.removeAttribute('src');pill();if($('recs').open)drawRecs()}
@@ -952,15 +952,20 @@ async function playRec(rec){
 let recSong=null;
 async function drawRecs(){
   const s=recSong;if(!s)return;let l;try{l=await recs.all()}catch(e){$('recList').replaceChildren();return $('recInfo').textContent='打不开录音，请关掉 App 重新打开'}
-  if(recSong!==s)return;const mine=l.filter(r=>r.sid===s.id&&r.id!==R?.rec.id).sort((a,b)=>b.at-a.at),b=(t,f,c='')=>el('button',{textContent:t,className:c,onclick:f});
+  recAll=l;recBtns();if(recSong!==s)return;const mine=l.filter(r=>r.sid===s.id&&r.id!==R?.rec.id).sort((a,b)=>b.at-a.at),b=(t,f,c='')=>el('button',{textContent:t,className:c,onclick:f});
   $('recList').replaceChildren(...mine.map(r=>{const on=heard?.id===r.id;return el('li',{},el('p',{},el('b',{textContent:r.name}),el('small',{textContent:`${mmss(r.secs)}，${mb(r.size)}${r.done?'':'，中途断了'}`})),
     el('span',{},b(on?'停止':'播放',()=>playRec(r),on?'main':''),b('改名',async()=>{const t=await askName(r.name);if(!t||t===r.name)return;try{await recs.put({...r,name:t,saved:Date.now()});drawRecs()}catch(e){toast(why(e))}}),
       b('导出',async()=>{try{await deliver(await recs.blob(r),`${safe(s.title)}-${safe(r.name).replace(/:/g,'')}.${ext(r)}`)}catch(e){toast('导出没有成功，请再试一次')}}),
       b('删除',async()=>{if(!await ask(`删除录音“${r.name}”？删除后找不回来。`,'删除'))return;if(heard?.id===r.id)stopSound();try{await recs.del(r.id);drawRecs()}catch(e){toast(why(e))}},'text')))}));
   $('recInfo').textContent=(mine.length?'':'这首歌还没有录音。')+(l.length?`全部歌一共 ${l.length} 段录音，用了 ${mb(l.reduce((a,r)=>a+r.size,0))}。`:'')}
 const ext=r=>/mp4|aac/.test(r.type)?'m4a':/webm/.test(r.type)?'webm':'audio';
-$('pRec').onclick=async()=>{if(R)return stopRec();await ending;if(!pl)return;recSong=scores.find(s=>s.id===pl.pages[pl.i].s.id)||pl.pages[pl.i].s;$('recTitle').textContent=`《${recSong.title||'未命名'}》的录音`;$('recList').replaceChildren();$('recInfo').textContent='';$('recs').showModal();drawRecs()};
-$('recGo').onclick=()=>recSong&&startRec(recSong);$('recClose').onclick=()=>$('recs').close();
+/* 录音和回放是两个按钮：回放红色表示这首歌有录音，灰色表示没有，不能点 */
+function recBtns(){if(!pl)return;const id=pl.pages[pl.i].s.id,n=recAll.filter(r=>r.sid===id&&r.id!==R?.rec.id).length;lab($('pRec'),R?'停止录音':'录音');$('pPlay').disabled=!n;$('pPlay').classList.toggle('main',!!n);lab($('pPlay'),n?`回放（${n}）`:'回放')}
+const recLoad=()=>recs.all().then(l=>{recAll=l;recBtns()}).catch(()=>{});
+const songNow=()=>scores.find(s=>s.id===pl.pages[pl.i].s.id)||pl.pages[pl.i].s;
+$('pRec').onclick=async()=>{if(R)return stopRec();await ending;if(pl)startRec(songNow())};
+$('pPlay').onclick=()=>{if(!pl)return;recSong=songNow();$('recTitle').textContent=`《${recSong.title||'未命名'}》的录音`;$('recList').replaceChildren();$('recInfo').textContent='';$('recs').showModal();drawRecs()};
+$('recClose').onclick=()=>$('recs').close();
 $('recPill').onclick=()=>R?stopRec():stopSound();
 
 /* ---------- 备份与恢复 ---------- */
