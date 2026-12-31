@@ -8,7 +8,8 @@ const ic=n=>{const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'
 const lab=(b,t)=>{(b.querySelector('.lb')||b).textContent=t};
 const lb=t=>el('span',{className:'lb',textContent:t});
 let toastT;
-const toast=m=>{$('toast').textContent=m;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,3200)};
+/* 录音时下面不跳小字，免得挡住谱子；must 是一定要让人知道的 */
+const toast=(m,must)=>{if(R&&!must)return;$('toast').textContent=m;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,3200)};
 const ask=(text,yes,no='取消')=>new Promise(r=>{$('askText').textContent=text;$('askYes').textContent=yes;$('askNo').textContent=no;const d=$('ask');
   $('askYes').onclick=()=>{d.close();r(true)};$('askNo').onclick=()=>{r(0);d.close()};d.onclose=()=>r(false);d.showModal()});
 const isFull=e=>/quota/i.test(e?.name||'');
@@ -17,9 +18,9 @@ const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(
 const touch=navigator.maxTouchPoints>1;
 
 /* ---------- 储存：全部放在这台设备的 IndexedDB ---------- */
-const APP='1.24';
+const APP='1.25';
 /* 这一版更新了什么：更新后会弹出来给用户看。只写这一版，不留以前的 */
-const NEWS=['去掉画面最上面那条模糊的地方','开始录音后，按钮会缩到左下角，只露一点红色，不挡谱子；点红色的地方它就出来，再点一下停止录音'];
+const NEWS=['换了一个办法去掉最上面的模糊：最上面留一条干净的纯色，谱子和按钮都放在它下面','录音的时候，下面不再跳出小字，右下角的页数也藏起来，不会挡住谱子'];
 let scores=[],groups=[],store=null;
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 let dbP=null;
@@ -71,7 +72,7 @@ function news(){if(pref.get('seen','')===APP)return;pref.set('seen',APP);if(!sco
   $('newsVer').textContent='现在是 v'+APP;$('newsList').replaceChildren(...NEWS.map(textContent=>el('li',{textContent})));$('news').showModal()}
 $('newsOk').onclick=()=>$('news').close();
 /* 网页 App 不能真的关掉自己，重新载入的效果一样 */
-function update(){if(bulking||packing||reading)return toast('正在处理谱子，请等做完再更新');if(R||count)return toast('正在录音，请先停下来');$('updating').hidden=false;setTimeout(()=>location.reload(),900)}
+function update(){if(bulking||packing||reading)return toast('正在处理谱子，请等做完再更新');if(R||count)return toast('正在录音，请先停下来',true);$('updating').hidden=false;setTimeout(()=>location.reload(),900)}
 /* 自动检查：打开时、回到 App 时、连上网络时、开着时每 30 分钟。had：这个画面是不是由已存好的 App 打开的（第一次安装不算更新） */
 let had=false,fresh=false,asked=false,checking=null,lastCheck=0;
 const within=(p,ms)=>Promise.race([p,new Promise((_,j)=>setTimeout(j,ms))]);
@@ -533,7 +534,7 @@ function play(list,name){
   list=list.filter(s=>s.pages?.length);if(!list.length)return toast('没有可以弹的页面');
   const pages=list.flatMap((s,n)=>s.pages.map((p,j)=>({s,n,j,id:p.id,img:el('img',{alt:`${s.title} 第 ${j+1} 页`,draggable:false})})));
   const me=pl={list,name,pages,i:0};$('sheets').replaceChildren(...shade,...pages.map(p=>p.img),fold,...inkCv);inkLoad(me);
-  pages.forEach(p=>store.bytes(p.id).then(b=>{if(pl===me){p.img.onload=()=>pl===me&&paint();p.img.src=URL.createObjectURL(b)}},()=>pl===me&&toast(`《${p.s.title}》第 ${p.j+1} 页打不开，请从备份恢复`)));
+  pages.forEach(p=>store.bytes(p.id).then(b=>{if(pl===me){p.img.onload=()=>pl===me&&paint();p.img.src=URL.createObjectURL(b)}},()=>pl===me&&toast(`《${p.s.title}》第 ${p.j+1} 页打不开，请从备份恢复`,true)));
   const go=(i,n,t,l)=>el('button',{ariaLabel:l,onclick:()=>{pl.i=i;zoomTo(1);show();tools(true)}},el('span',{className:'n',textContent:n}),...(t?[el('span',{className:'lb',textContent:t})]:[]));
   $('jump').replaceChildren(...(name?list.map((s,n)=>go(pages.findIndex(p=>p.n===n),n+1,s.title||'未命名',`跳到第 ${n+1} 首 ${s.title}`)):pages.map((_,i)=>go(i,i+1,'',`跳到第 ${i+1} 页`))));
   $('jump').hidden=$('jump').children.length<2;$('play').hidden=false;$('lib').inert=true;bar('#1B1918');show();tools(true);recLoad();
@@ -568,7 +569,7 @@ function turn(d){tools(false);const S=spreads(),t=S.findIndex(x=>x.includes(pl.i
 let toolsOn=false;
 function tools(on){clearTimeout(hideT);toolsOn=on;$('tools').classList.toggle('up',!on);$('tools').inert=!on;lay();const hide=()=>{if(cur||pinch||pan)hideT=setTimeout(hide,800);else tools(false)};if(on)hideT=setTimeout(hide,5000)}
 function lay(){
-  const b=$('sheets'),was=b.offsetTop,t=ink?$('inkbar').offsetHeight:0;if(t===was)return;
+  const b=$('sheets'),was=b.offsetTop,t=ink?$('inkbar').offsetHeight:$('edge').offsetHeight;if(t===was)return;
   b.style.top=t+'px';if(zm.z>1)zoomTo(zm.z,zm.x,zm.y+was-t);if(pl)paint()}
 /* 在工具栏上往上滑，马上收起来；滑的时候碰到的按钮不算点 */
 let slide=null,slidAt=0;
@@ -576,6 +577,9 @@ $('tools').addEventListener('pointerdown',e=>{if(!toolsOn||!e.isPrimary)return;t
 $('tools').addEventListener('pointermove',e=>{if(slide?.id!==e.pointerId)return;const dx=e.clientX-slide.x,dy=e.clientY-slide.y;if(dy<-18&&-dy>Math.abs(dx)){slide=null;slidAt=Date.now();tools(false)}});
 for(const n of['pointerup','pointercancel'])addEventListener(n,()=>slide=null);
 $('tools').addEventListener('click',e=>{if(Date.now()-slidAt<500){e.preventDefault();e.stopPropagation()}},true);
+/* 最上面那条纯色也算“最上面”，点它一样叫出工具栏 */
+if(navigator.standalone===true)document.documentElement.classList.add('cap');
+$('edge').onclick=()=>{if(pl&&!ink&&!count)tools(!toolsOn)};
 const bar=c=>{document.querySelector('meta[name=theme-color]').content=c;$('edge').style.backgroundColor=c};
 const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
 async function full(on){const p=document.documentElement;try{await(on?(p.requestFullscreen||p.webkitRequestFullscreen).call(p):(document.exitFullscreen||document.webkitExitFullscreen).call(document));return true}catch{return false}}
@@ -674,7 +678,7 @@ function inkMode(on){
 /* 改一页的笔记：旧的整份留着，撤销时放回去 */
 function setNote(p,after,log=true){
   const before=strokesOf(p.id);if(log){undo.push([{p,before,after}]);if(undo.length>100)undo.shift();redo=[]}
-  notes.set(p.id,after);saving=saving.then(()=>store.saveNote(p.id,after,p.s.id)).catch(e=>toast('笔记没有存好：'+why(e)))}
+  notes.set(p.id,after);saving=saving.then(()=>store.saveNote(p.id,after,p.s.id)).catch(e=>toast('笔记没有存好：'+why(e),true))}
 const swap=(from,to,k)=>{const a=from.pop();if(!a)return;to.push(a);for(const x of a)setNote(x.p,x[k],false);pl.i=pl.pages.indexOf(a[0].p)<0?pl.i:pl.pages.indexOf(a[0].p);show()};
 const at=(e,s)=>{const b=$('sheets').getBoundingClientRect();return[((e.clientX-b.left)/zm.z-s.x)/s.W,((e.clientY-b.top)/zm.z-s.y)/s.W]};
 const r4=v=>Math.round(v*1e4)/1e4;
@@ -922,7 +926,7 @@ const noCount=()=>count?.();
 /* 录的时候按钮缩到左边，只露一点红色，不挡谱；点一下出来，5 秒不碰又缩回去 */
 let pillOpen=false,pillAt=0,pillT;
 function pillShow(on){clearTimeout(pillT);pillOpen=on;pillAt=Date.now();if(on)pillT=setTimeout(()=>pillShow(false),5000);pill()}
-function pill(){const b=$('recPill');b.classList.toggle('tiny',!!R&&!pillOpen);b.hidden=!(R||heard||count);if(b.hidden)return;b.classList.toggle('live',!!R);
+function pill(){const b=$('recPill');$('play').classList.toggle('rec',!!R);b.classList.toggle('tiny',!!R&&!pillOpen);b.hidden=!(R||heard||count);if(b.hidden)return;b.classList.toggle('live',!!R);
   lab(b,count?'取消录音':R?`停止录音 ${mmss((performance.now()-R.t0)/1000)}`:`停止播放 ${mmss(heard.a.currentTime)}`)}
 setInterval(()=>{if(R||heard)pill()},500);
 async function startRec(song){
@@ -940,7 +944,7 @@ async function startRec(song){
     m.ondataavailable=e=>{if(!e.data?.size)return;const secs=(performance.now()-me.t0)/1000,b=e.data;
       me.q=me.q.then(async()=>{if(me.bad)return;const buf=await b.arrayBuffer(),next={...me.rec,secs:me.secs??secs,size:me.rec.size+buf.byteLength};await recs.put(next,me.n,buf);me.n++;me.rec=next}).catch(e=>{me.bad=e;stopRec()})};
     m.onerror=()=>stopRec();for(const t of stream.getTracks())t.onended=()=>stopRec('麦克风被别的 App 用了，录音停在这里');
-    m.start(3000);me.t0=performance.now();R=me;pillShow(false);recBtns();tools(false);toast('开始录音了。要停止，点左下角的红色');
+    m.start(3000);me.t0=performance.now();R=me;pillShow(false);recBtns();tools(false);$('toast').hidden=true;
     navigator.wakeLock?.request('screen').then(l=>R===me?me.lock=l:l.release()).catch(()=>{})}
   catch(e){stream.getTracks().forEach(t=>t.stop());if(e)toast('录音没有开始，请再试一次')}
   micBusy=false}
@@ -975,7 +979,7 @@ async function loudness(id,b){
   for(let i=0;i+800<=x.length;i+=800){let q=0;for(let j=i;j<i+800;j++)q+=x[j]*x[j];l.push(Math.sqrt(q/800))}
   if(!l.length)return;l.sort((a,b)=>a-b);const v=l[Math.floor((l.length-1)*.95)];louds.set(id,{v,gain:Math.min(12,Math.max(1,.16/Math.max(v,1e-5)))})}
 async function playRec(rec){
-  if(heard?.id===rec.id)return stopSound();stopSound();if(R||count)return toast('正在录音，先停下来再听');
+  if(heard?.id===rec.id)return stopSound();stopSound();if(R||count)return toast('正在录音，先停下来再听',true);
   /* 读好的声音留着：iPad 要点按后马上播才肯出声，读得慢的话再点一次就行 */
   const a=new Audio(),me=heard={id:rec.id,a,u:''};sess('playback');let ready=null;
   if(!rawPlay)try{actx||=new AudioContext();ready=actx.resume()}catch{}
@@ -1019,7 +1023,7 @@ function drawDue(){const n=pending(scores),g=pending(groups),t=lastBackup(),r=wi
   $('bInfo').textContent=t?`上次备份：${new Date(t).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'})}`:'还没有备份过。'}
 let packing=false;
 async function backup(part){
-  if(packing)return;if(R||count)return toast('正在录音，请先停下来');if(!scores.length)return toast('谱库是空的');
+  if(packing)return;if(R||count)return toast('正在录音，请先停下来',true);if(!scores.length)return toast('谱库是空的');
   if($('more').open)$('more').close();packing=true;$('dueGo').disabled=true;const at=Date.now();
   try{await saving;const since=lastBackup(),list=part?scores.filter(changed):scores,sets=part?groups.filter(changed):groups,rs=withRecs(),mineRecs=rs?(l=>part?recNew(l):l)((await recs.all()).filter(r=>r.size)):[];
     if(mineRecs.reduce((a,r)=>a+r.size,0)>15e8){packing=false;$('dueGo').disabled=false;return tell('录音超过 1.5 GB，一个备份文件放不下。请先导出或删掉一些录音，或在“备份”里关掉“连录音一起备份”。')}
